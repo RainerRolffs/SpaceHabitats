@@ -1,5 +1,6 @@
 import math
 
+import helpers
 from absorption import Absorption
 from connection import Connection
 from emission import Emission
@@ -39,7 +40,7 @@ class Habitat:
         self.lightCollection = LightCollection(inp,
                                                self.lightPower,
                                                self.effectiveHabRadius,
-                                               self.shape.crossSection)
+                                               self.shape.crossSection, self.hullPowerPerSurface)
         self.isCompleteLighting = self.lightCollection.isUnconcentratedLightingPossible or \
             ((self.lightCollection.lightVolume < inp.maxLightVolumeFraction * self.shape.habVolume) \
             and (self.lightCollection.windowArea < self.shape.hullSurface))
@@ -51,11 +52,12 @@ class Habitat:
             self.electricFraction = 1 - (1 - inp.electricFraction) * min(
                 (inp.maxLightVolumeFraction * self.shape.habVolume) / self.lightCollection.lightVolume,
                 self.shape.hullSurface / self.lightCollection.windowArea)
+            self.lightingReport += " - adapted by setting electric fraction to %.3f (or increase concentration)" % self.electricFraction
             self.lightPower = self.habPower * (1 - self.electricFraction)
             self.lightCollection = LightCollection(inp,
                                                    self.lightPower,
                                                    self.effectiveHabRadius,
-                                                   self.shape.crossSection)
+                                                   self.shape.crossSection,  self.hullPowerPerSurface)
 
         self.outsidePower = (1 - inp.insidePowerFraction) * self.habPower
         self.insidePower = self.habPower - self.outsidePower + self.lightCollection.lightAbsPower + self.lightCollection.windowToHabPower
@@ -80,11 +82,12 @@ class Habitat:
 
         self.electricCoolingPower = ((1 + self.absFriction) * (1 + self.conFriction) * (1 + self.emFriction) - 1) \
             * self.coolingPower
-        self.electricMassPerPower = inp.electricSurfaceDensity / inp.getIrradiation() / inp.electricEfficiency
+        irr = helpers.getIrradiation(inp.solarDistance, inp.shadedFraction)
+        self.electricMassPerPower = inp.electricSurfaceDensity / irr / inp.electricEfficiency
         self.electricCoolingMass = self.electricMassPerPower * self.electricCoolingPower
         self.electricHabMass = self.electricMassPerPower * self.habPower * self.electricFraction
         self.electricPower = self.habPower * self.electricFraction + self.electricCoolingPower
-        self.electricArea = self.electricPower / inp.getIrradiation() / inp.electricEfficiency
+        self.electricArea = self.electricPower / irr / inp.electricEfficiency
         self.electricMass = self.electricArea * inp.electricSurfaceDensity
 
         self.collectionRadius = ((self.electricArea + self.lightCollection.lightCollectionArea) / math.pi) ** .5

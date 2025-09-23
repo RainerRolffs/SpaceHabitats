@@ -1,22 +1,28 @@
 # a few helper functions are defined here
-
-import enum
+from enum import Enum
 import math
 
 
-class ShapeType(enum.Enum):
+class ShapeType(Enum):
     Cylinder = 0
     Tube = 1
     Oblate = 2
     Torus = 3
     Dumbbell = 4
     DumbbellTube = 5
+    HalfTubeHalfDumbbell = 6
 
 
-class CoolantType(enum.Enum):
+class CoolantType(Enum):
     Liquid = 0
     Vapor = 1
     Air = 2
+
+
+class PlotHullGroundType(Enum):
+    plotHull = 0  # if the habitat hull is plotted, obscuring the floors
+    plotSpiralingGround = 1  # if the floors spiral upwards
+    plotFlatGround = 2  # if the floors are at constant rotational radius
 
 
 class CoolingHelper:
@@ -83,4 +89,6 @@ def frictionFactor(reynolds, minFrictionFactor):
         return max(minFrictionFactor, 0.3164 * reynolds ** (-1 / 4))
 
 
+def getIrradiation(solarDistance, shadedFraction):
+    return 1360 / solarDistance ** 2 * (1 - shadedFraction)
 

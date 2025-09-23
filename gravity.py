@@ -9,6 +9,7 @@ class Gravity:
         self.rotationalRadius = rotationalRadius
         self.oppositeRotationalRadius = oppositeRotationalRadius
 
+
         self.floorVolumes = []
         self.groundAreas = []
         self.hullAreas = []
@@ -86,6 +87,9 @@ class Gravity:
                 result += self.TubeGroundArea(radius)
             return result
 
+        elif self.inp.shapeType == ShapeType.HalfTubeHalfDumbbell:
+            return self.DumbbellGroundArea(radius, isSmallerSphere=True) + self.TubeGroundArea(radius)
+
     def DumbbellGroundArea(self, radius: float, isSmallerSphere: bool):
         a_parallel, a_perp, a_parMin = self.DumbbellGroundHalfAxes(radius, isSmallerSphere)
         return (math.pi * (a_parallel - a_parMin) + 4 * a_parMin) * a_perp
@@ -97,6 +101,9 @@ class Gravity:
             if self.inp.shapeType == ShapeType.DumbbellTube:
                 result += self.TubeHullLength(radius) * 1
             return result
+        elif self.inp.shapeType == ShapeType.HalfTubeHalfDumbbell:
+            return self.DumbbellHullLength(radius, isSmallerSphere=True) * self.DumbbellOrientationFactor(radius, isSmallerSphere=True) \
+                + self.TubeHullLength(radius) * 1
         else:
             return self.HullLength(radius) * self.OrientationFactor(radius)
 
@@ -203,6 +210,8 @@ class Gravity:
     def TubeMinMaxRadii(self):  # [minRadius, maxRadius], [otherMinRadius, otherMaxRadius]
         if self.inp.shapeType == ShapeType.Tube:
             return [0, self.rotationalRadius], [0, self.rotationalRadius]
+        elif self.inp.shapeType == ShapeType.HalfTubeHalfDumbbell:
+            return [self.inp.tubeMinToRotRadius * self.rotationalRadius, self.inp.tubeMaxToRotRadius * self.rotationalRadius], [0, 0]
         else:
             smallerHabRadius = self.inp.dumbbellMinorToRotRadius * self.rotationalRadius
             largerHabRadius = self.inp.dumbbellMajorToMinorRadius * smallerHabRadius

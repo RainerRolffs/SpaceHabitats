@@ -104,12 +104,12 @@ class Output:
 
             print("\nHull Surface %.2e m²" % hab.shape.hullSurface)
             print("Light Collection %.2e m²" % hab.lightCollection.lightCollectionArea)
+            print("Windows %.2e m²" % hab.lightCollection.windowArea)
             print("Light Channels %.2e m²" % hab.lightCollection.lightChannelSurface)
             print("Electricity Generation %.2e m²" % hab.electricArea)
             print("Absorption Surface %.2e m²" % hab.absorption.absorptionSurface)
             print("Emission Surface %.2e m²" % hab.emission.emissionSurface)
             print("Connection Surface %.2e m²" % hab.connection.connectionSurface)
-            print("Windows %.2e m²" % hab.lightCollection.windowArea)
             print("Emission Cross Section %.2e m²" % hab.emission.emissionCrossSection)
             print("Absorption Cross Section %.2e m²" % hab.absorption.absorptionCrossSection)
             print("Connection Cross Section %.2e m²" % hab.connection.connectionCrossSection)
@@ -124,7 +124,7 @@ class Output:
             if hab.lightCollection.isUnconcentratedLightingPossible:
                 print("Unconcentrated lighting is possible.")
             if not hab.isCompleteLighting:
-                print("Complete lighting not possible (would take up too much space)")
+                print("Complete lighting not possible - " + hab.lightingReport)
             if hab.structure.coRotationalLightFraction < 1:
                 print("No complete co-rotation of mirrors")
 
@@ -475,7 +475,7 @@ class Output:
             hab = self.runResults[iRun][0]
             sketch = Sketch(shape=hab.shape, corot_limit=hab.structure.coRotationalRadius,
                    light_radius=hab.lightRadius, collection_radius=hab.collectionRadius, emission_radius=hab.emission.emissionRadius,
-                   emission_length=hab.connection.emissionLength)
+                   emission_length=hab.connection.emissionLength, groundRadii=hab.gravity.groundRadii)
             sketch.title = self.inp.project
             if self.inp.numberRuns > 1:
                 sketch.title = self.inp.label[iRun]
@@ -495,7 +495,7 @@ class Output:
             if onlyFirstRun and iRun > 0:
                 break
             labeladdition = ""
-            if not onlyFirstRun and self.inp.numberRuns > 1:
+            if self.inp.numberRuns > 1:
                 labeladdition = self.inp.label[iRun]
 
             hab = self.runResults[iRun][0]

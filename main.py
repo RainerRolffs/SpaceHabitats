@@ -4,10 +4,12 @@ import os
 
 from hullTransfer import HullTransfer
 from shape import Shape
-from input import Input
 from output import Output
 from habitat import Habitat
 import optimizer
+# to find input classes by command-line argument:
+from input import *
+from predefinedInputs import *
 
 
 def computeSizes():
@@ -16,7 +18,7 @@ def computeSizes():
         pops = [inp.population]
         print("population %.1e, power %.2e W, volume %.2e m³" % (inp.population, inp.population * inp.powerPerPerson, inp.population * inp.volumePerPerson))
 
-    tempShape = Shape(inp, pops[0] * inp.powerPerPerson)
+    tempShape = Shape(inp, pops[0] * inp.volumePerPerson)
     hullPowerPerSurface = HullTransfer(inp, tempShape.crossSection / tempShape.hullSurface).powerPerSurface
     results = []
     for pop in pops:
@@ -31,10 +33,13 @@ def computeSizes():
 
 if __name__ == '__main__':
     # Set up command-line argument parsing
-    parser = argparse.ArgumentParser(description="A Physical Model of Energy Flow and Rotation in Space Habitats. Edit input.py for the input parameters. The following arguments override the powers parameter and, if both provided, also the powerPerVolume.")
+    parser = argparse.ArgumentParser(description="A Physical Model of Energy Flow and Rotation in Space Habitats. "
+                                                 "Edit input.py for the input parameters - class Input is used unless specified here. "
+                                                 "The other arguments override the size.")
+    parser.add_argument("--input", type=str, help="the class name of the input class (defined in input.py or predefinedInputs.py)", default=None)
     parser.add_argument("--population", type=float, help="a single size, specified by population", default=None)
-    parser.add_argument("--volume", type=float, help="a single habitat volume in m³", default=None)
-    parser.add_argument("--power", type=float, help="a single habitat power in W", default=None)
+    parser.add_argument("--volume", type=float, help="a single habitat size, specified by volume in m³", default=None)
+    parser.add_argument("--power", type=float, help="a single size, specified by habitat power in W", default=None)
 
     s = "Input in input.py"
 
@@ -42,6 +47,9 @@ if __name__ == '__main__':
     args = parser.parse_args()
     # Create Input object and modify it based on passed arguments
     inp = Input()
+    if args.input is not None:
+        inp = globals()[args.input]()
+        s += ", modified by setting the input class to %s" % args.input
     if args.population is not None:
         inp.population = float(args.population)
         s += ", modified by setting the population to %.2e" % inp.population

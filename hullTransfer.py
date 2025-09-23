@@ -1,3 +1,4 @@
+import helpers
 from input import Input
 
 
@@ -28,7 +29,8 @@ class HullTransfer:
 
             newPowerPerSurface = max(0, 5.67e-8 * inp.emissivity * surfaceTemp ** 4
                                      - inp.emissivity * 5.67e-8 * inp.skyTemp ** 4
-                                     - inp.getIrradiation() * inp.hullSurfaceAbsorptivity * crossSectionToHullSurface)
+                                     - helpers.getIrradiation(inp.solarDistance, inp.shadedFraction)
+                                     * inp.hullSurfaceAbsorptivity * crossSectionToHullSurface)
         # return powerPerSurface  # transmitted power per surface [W/m**2]
 
     def gapRadiation(self, T1, T2, e1, e2):

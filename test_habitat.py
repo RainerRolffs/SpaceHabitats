@@ -4,12 +4,13 @@ import unittest
 from habitat import Habitat
 from helpers import ShapeType
 from input import Input
+from predefinedInputs import DefaultInput
 
 
 class TestHabitat(unittest.TestCase):
 
     def setUp(self):
-        self.inp = Input()
+        self.inp = DefaultInput()
         self.inp.constantFloorHeight = 1
         self.inp.variableFloorHeight = 0
 
