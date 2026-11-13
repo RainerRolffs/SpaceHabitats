@@ -1,0 +1,161 @@
+import contextlib
+import io
+import json
+import unittest
+
+import main
+import webapi
+from helpers import CoolantType, ShapeType
+from predefinedInputs import DefaultInput, Examples, SmallInput, MediumInput, LargeInput, ProposalInput
+
+
+def presetRuns():
+    """Yields (name, input object) for every predefined model: the default, 6 examples, 7 shapes at 3 sizes, the proposal."""
+    for cls in [DefaultInput, Examples, SmallInput, MediumInput, LargeInput, ProposalInput]:
+        inp = cls()
+        if isinstance(inp.population, list):
+            inp.population = webapi.DEFAULT_POPULATION
+        for iRun in range(inp.numberRuns):
+            if inp.numberRuns > 1:
+                inp.changeParameters(iRun)
+            yield "%s run %d" % (cls.__name__, iRun), inp
+
+
+def normalPath(inp):
+    """The habitat as main.py computes it."""
+    main.inp = inp
+    with contextlib.redirect_stdout(io.StringIO()):
+        return main.computeSizes()[0]
+
+
+class TestCompute(unittest.TestCase):
+
+    def test_presets_equal_normal_path(self):
+        count = 0
+        for name, inp in presetRuns():
+            with self.subTest(name):
+                expected = webapi.runResult(normalPath(inp), inp)
+                actual = webapi.compute(webapi.input_params(inp))
+                self.assertTrue(actual["ok"], actual.get("error"))
+                for key in ["shape", "results", "flags", "reports", "gravity", "maxGravity"]:
+                    self.assertEqual(actual[key], expected[key], key)
+                self.assertEqual(len(actual["results"]), len(webapi.QUANTITIES))
+                self.assertIsNotNone(actual["results"]["totalMass"])
+            count += 1
+        self.assertEqual(count, 29)
+
+    def test_result_is_plain_data(self):
+        for name, inp in presetRuns():
+            with self.subTest(name):
+                json.dumps(webapi.compute(webapi.input_params(inp)), allow_nan=False)
+
+    def test_default_population(self):
+        res = webapi.compute({})
+        self.assertTrue(res["ok"])
+        self.assertEqual(res["results"]["population"], 1e4)
+        self.assertEqual(res["shape"], "Cylinder")
+
+    def test_scene(self):
+        for name, inp in presetRuns():
+            with self.subTest(name):
+                hab = normalPath(inp)
+                scene = webapi.compute(webapi.input_params(inp))["scene"]
+                self.assertEqual(scene["rotationalRadius"], hab.shape.rotationalRadius)
+                self.assertEqual(scene["rotationRate"], hab.structure.rotationRate)
+                self.assertAlmostEqual(scene["rotationRate"] ** 2 * scene["rotationalRadius"], inp.maxGravity)
+                for key in ["rotationalRadius", "collectionRadius", "emissionRadius", "emissionLength"]:
+                    self.assertGreaterEqual(scene["boundingRadius"], scene[key], key)
+
+    def test_friction_optimization(self):
+        res = webapi.compute({"isFrictionOptimized": True, "population": 1e6})
+        self.assertTrue(res["ok"], res.get("error"))
+        fixed = webapi.compute({"population": 1e6})
+        self.assertLess(res["results"]["totalCoolingMass"], fixed["results"]["totalCoolingMass"])
+
+
+class TestParameters(unittest.TestCase):
+
+    def test_parameter_names(self):
+        self.assertEqual(len(webapi.PARAMETER_NAMES), 73)
+        for name in ["population", "shapeType", "coolantType", "plotHullGround", "isFrictionOptimized", "maxFrictionFraction"]:
+            self.assertIn(name, webapi.PARAMETER_NAMES)
+        for name in webapi.NOT_PARAMETERS:
+            self.assertNotIn(name, webapi.PARAMETER_NAMES)
+
+    def test_make_input_converts(self):
+        inp = webapi.make_input({"shapeType": "Torus", "coolantType": "Air", "isFrictionOptimized": True,
+                                 "population": 5, "torusHabToRotRadius": "0.15"})
+        self.assertIs(inp.shapeType, ShapeType.Torus)
+        self.assertIs(inp.coolantType, CoolantType.Air)
+        self.assertIs(inp.isFrictionOptimized, True)
+        self.assertEqual(inp.population, 5.0)
+        self.assertEqual(inp.torusHabToRotRadius, 0.15)
+        self.assertIs(DefaultInput.shapeType, ShapeType.Cylinder)  # the class is not changed
+
+    def test_round_trip(self):
+        for name, inp in presetRuns():
+            with self.subTest(name):
+                params = webapi.input_params(inp)
+                self.assertEqual(sorted(params), sorted(webapi.PARAMETER_NAMES))
+                json.dumps(params, allow_nan=False)
+                copy = webapi.make_input(params)
+                for parameter in webapi.PARAMETER_NAMES:
+                    self.assertEqual(getattr(copy, parameter), getattr(inp, parameter), parameter)
+
+
+class TestErrors(unittest.TestCase):
+
+    def assertError(self, params, errorType=None, hint=None):
+        res = webapi.compute(params)  # must not raise
+        self.assertFalse(res["ok"])
+        self.assertEqual(sorted(res["error"]), ["message", "parameterHint", "type"])
+        self.assertTrue(res["error"]["message"])
+        if errorType:
+            self.assertEqual(res["error"]["type"], errorType)
+        self.assertEqual(res["error"]["parameterHint"], hint)
+        json.dumps(res, allow_nan=False)
+        return res
+
+    def test_unknown_parameter(self):
+        self.assertError({"notAParameter": 1}, "ParameterError", "notAParameter")
+        self.assertError({"label": ["x"]}, "ParameterError", "label")
+
+    def test_wrong_types(self):
+        self.assertError({"volumePerPerson": "many"}, "ParameterError", "volumePerPerson")
+        self.assertError({"volumePerPerson": None}, "ParameterError", "volumePerPerson")
+        self.assertError({"volumePerPerson": True}, "ParameterError", "volumePerPerson")
+        self.assertError({"volumePerPerson": float("nan")}, "ParameterError", "volumePerPerson")
+        self.assertError({"maxGravity": float("inf")}, "ParameterError", "maxGravity")
+        self.assertError({"shapeType": "Cube"}, "ParameterError", "shapeType")
+        self.assertError({"shapeType": 3}, "ParameterError", "shapeType")
+        self.assertError({"isFrictionOptimized": 1}, "ParameterError", "isFrictionOptimized")
+        self.assertError({"population": [1, 2]}, "ParameterError", "population")
+        self.assertError({"population": 0}, "ParameterError", "population")
+        self.assertError({"population": -5}, "ParameterError", "population")
+
+    def test_not_a_dict(self):
+        self.assertError(None)
+        self.assertError([("population", 1)])
+
+    def test_model_errors(self):
+        res = self.assertError({"shapeType": "Dumbbell", "dumbbellMajorToMinorRadius": 10}, "Exception", "dumbbellMajorToMinorRadius")
+        self.assertEqual(res["error"]["message"], "Dumbbell too asymmetric")
+        self.assertError({"shapeType": "HalfTubeHalfDumbbell", "tubeMinToRotRadius": 0.5, "tubeMaxToRotRadius": 0.2},
+                         "Exception", "tubeMaxToRotRadius")
+        self.assertError({"volumePerPerson": 0}, "ZeroDivisionError")
+        self.assertError({"powerPerPerson": 0})
+        self.assertError({"maxGravity": 0})
+        self.assertError({"stressPerDensity": -1e5})
+
+
+class TestComputeHabitats(unittest.TestCase):
+
+    def test_skip_errors(self):
+        inp = webapi.make_input({"shapeType": "Dumbbell", "dumbbellMajorToMinorRadius": 10})
+        self.assertEqual(webapi.computeHabitats(inp, [1, 100], skipErrors=True), [None, None])
+        with self.assertRaises(Exception):
+            webapi.computeHabitats(inp, [1, 100])
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -1,8 +1,8 @@
-# Builds the data behind the website in docs/index.html.
-# Runs the model for the predefined input sets and writes docs/data.js and docs/sketches/*.png.
+# Builds the data behind the results page docs/results.html.
+# Runs the model for the predefined input sets, writes docs/data.js and docs/sketches/*.png,
+# and puts the date of the build into the footer of the start page docs/index.html.
 # Usage (from the repository root):  python docs/build.py
 import json
-import math
 import os
 import re
 import sys
@@ -17,183 +17,17 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
-import predefinedInputs
 from predefinedInputs import DefaultInput, Examples, SmallInput, MediumInput, LargeInput, ProposalInput
-from habitat import Habitat
-from helpers import ShapeType
-from hullTransfer import HullTransfer
-from shape import Shape
 from sketch import Sketch
-import optimizer
+from webapi import QUANTITIES, computeHabitats, getValue, flags, results, runResult, scanLimits
+
+# The defaults that set the scale of all results. The results page lists them as its key assumptions.
+KEY_PARAMETERS = ["volumePerPerson", "powerPerPerson", "interiorMassPerPerson", "hullSurfaceDensity", "maxGravity",
+                  "airPressure", "stressPerDensity", "constantFloorHeight", "variableFloorHeight", "solarDistance",
+                  "electricFraction", "electricEfficiency", "minHabTemp", "maxHabTemp", "coolantType"]
 
 
-# ---------------------------------------------------------------- quantities
-# (key, label, group, unit, attribute path or callable)
-QUANTITIES = [
-    # size
-    ("population", "Population", "Size", "people", "population"),
-    ("habPower", "Habitat power", "Size", "W", "habPower"),
-    ("habVolume", "Interior volume", "Size", "m³", "shape.habVolume"),
-    # power
-    ("lightPower", "Lighting", "Power", "W", "lightPower"),
-    ("electricHabPower", "Electricity for the habitat", "Power", "W", lambda h: h.habPower * h.electricFraction),
-    ("electricCoolingPower", "Electricity for cooling pumps", "Power", "W", "electricCoolingPower"),
-    ("lightAbsPower", "Light absorption in channels", "Power", "W", "lightCollection.lightAbsPower"),
-    ("coolingPower", "Active cooling", "Power", "W", "coolingPower"),
-    ("hullPower", "Hull transmission", "Power", "W", "hullPower"),
-    ("radiatorPower", "Radiator emission", "Power", "W", "emission.radiatorPower"),
-    ("windowCoolingPower", "Window cooling", "Power", "W", "lightCollection.windowCoolingPower"),
-    ("windowToHabPower", "Heating of habitat by windows", "Power", "W", "lightCollection.windowToHabPower"),
-    ("absorptionFrictionPower", "Absorption friction", "Power", "W", "absorption.absorptionFrictionPower"),
-    ("connectionFrictionPower", "Connection friction", "Power", "W", "connection.connectionFrictionPower"),
-    ("emissionFrictionPower", "Emission friction", "Power", "W", "emission.emissionFrictionPower"),
-    # mass
-    ("totalMass", "Total mass", "Mass", "kg", "totalMass"),
-    ("hullMass", "Hull", "Mass", "kg", "shape.hullMass"),
-    ("interiorMass", "Habitat interior", "Mass", "kg", "shape.interiorMass"),
-    ("airMass", "Air", "Mass", "kg", "shape.airMass"),
-    ("electricMass", "Electricity generation", "Mass", "kg", "electricMass"),
-    ("lightMass", "Light collection", "Mass", "kg", "lightCollection.lightMass"),
-    ("totalCoolingMass", "Total cooling", "Mass", "kg", "totalCoolingMass"),
-    ("absorptionSurfaceMass", "Absorption surface", "Mass", "kg", "absorption.absorptionSurfaceMass"),
-    ("emissionSurfaceMass", "Emission surface", "Mass", "kg", "emission.emissionSurfaceMass"),
-    ("connectionSurfaceMass", "Connection surface", "Mass", "kg", "connection.connectionSurfaceMass"),
-    ("absorptionCoolantMass", "Absorption coolant", "Mass", "kg", "absorption.absorptionCoolantMass"),
-    ("connectionCoolantMass", "Connection coolant", "Mass", "kg", "connection.connectionCoolantMass"),
-    ("emissionCoolantMass", "Emission coolant", "Mass", "kg", "emission.emissionCoolantMass"),
-    ("electricCoolingMass", "Additional electricity for cooling", "Mass", "kg", "electricCoolingMass"),
-    ("totalStructuralMass", "Total structural", "Mass", "kg", "structure.totalStructuralMass"),
-    ("pressureStructuralMass", "Pressure containment", "Mass", "kg", "structure.pressureStructuralMass"),
-    ("interiorStructuralMass", "Interior support", "Mass", "kg", "structure.interiorStructuralMass"),
-    ("hullStructuralMass", "Hull support", "Mass", "kg", "structure.hullStructuralMass"),
-    ("radiatorStructuralMass", "Radiator support", "Mass", "kg", "structure.radiatorStructuralMass"),
-    ("lightStructuralMass", "Mirror support", "Mass", "kg", "structure.lightStructuralMass"),
-    ("electricStructuralMass", "PV support", "Mass", "kg", "structure.electricStructuralMass"),
-    ("pressureReferenceMass", "Air & coolant (reference)", "Mass", "kg", "structure.pressureReferenceMass"),
-    ("interiorReferenceMass", "Interior & absorption cooling (reference)", "Mass", "kg", "structure.interiorReferenceMass"),
-    ("hullReferenceMass", "Hull (reference)", "Mass", "kg", "structure.hullReferenceMass"),
-    ("radiatorReferenceMass", "Radiator (reference)", "Mass", "kg", "structure.radiatorReferenceMass"),
-    ("lightReferenceMass", "Co-rotating mirrors (reference)", "Mass", "kg", "structure.lightReferenceMass"),
-    ("electricReferenceMass", "Co-rotating PV (reference)", "Mass", "kg", "structure.electricReferenceMass"),
-    # length
-    ("rotationalRadius", "Rotational radius", "Length", "m", "shape.rotationalRadius"),
-    ("coRotationalRadius", "Critical co-rotational radius", "Length", "m", "structure.coRotationalRadius"),
-    ("effectiveHabRadius", "Effective habitat radius", "Length", "m", "effectiveHabRadius"),
-    ("collectionRadius", "Energy collection radius", "Length", "m", "collectionRadius"),
-    ("emissionLength", "Emission length", "Length", "m", "connection.emissionLength"),
-    ("emissionRadius", "Emission radius", "Length", "m", "emission.emissionRadius"),
-    ("totalLength", "Total connection length", "Length", "m", "connection.totalLength"),
-    # area
-    ("hullSurface", "Hull surface", "Area", "m²", "shape.hullSurface"),
-    ("lightCollectionArea", "Light collection", "Area", "m²", "lightCollection.lightCollectionArea"),
-    ("windowArea", "Windows", "Area", "m²", "lightCollection.windowArea"),
-    ("lightChannelSurface", "Light channels", "Area", "m²", "lightCollection.lightChannelSurface"),
-    ("electricArea", "Electricity generation", "Area", "m²", "electricArea"),
-    ("absorptionSurface", "Absorption surface", "Area", "m²", "absorption.absorptionSurface"),
-    ("emissionSurface", "Emission surface", "Area", "m²", "emission.emissionSurface"),
-    ("connectionSurface", "Connection surface", "Area", "m²", "connection.connectionSurface"),
-    ("emissionCrossSection", "Emission cross section", "Area", "m²", "emission.emissionCrossSection"),
-    ("absorptionCrossSection", "Absorption cross section", "Area", "m²", "absorption.absorptionCrossSection"),
-    ("connectionCrossSection", "Connection cross section", "Area", "m²", "connection.connectionCrossSection"),
-    # volume
-    ("hullVolume", "Hull", "Volume", "m³", "shape.hullVolume"),
-    ("lightVolume", "Light channels", "Volume", "m³", "lightCollection.lightVolume"),
-    ("absorptionVolume", "Absorption", "Volume", "m³", "absorption.absorptionVolume"),
-    ("connectionVolume", "Connection", "Volume", "m³", "connection.connectionVolume"),
-    ("emissionVolume", "Emission", "Volume", "m³", "emission.emissionVolume"),
-    # rotation & gravity
-    ("rotationRate_rpm", "Rotation rate", "Rotation", "rpm", "structure.rotationRate_rpm"),
-    ("numberFloors", "Number of floors", "Rotation", "", "gravity.numberFloors"),
-    ("averageGroundGravity", "Average ground gravity", "Rotation", "m/s²", "gravity.averageGroundGravity"),
-    ("averageVolumetricGravity", "Average volumetric gravity", "Rotation", "m/s²", "gravity.averageVolumetricGravity"),
-    # ratios
-    ("massPerPerson", "Total mass per person", "Ratios", "kg/person", lambda h: h.totalMass / h.population),
-    ("massPerVolume", "Total mass per volume", "Ratios", "kg/m³", lambda h: h.totalMass / h.shape.habVolume),
-    ("interiorMassFraction", "Interior share of total mass", "Ratios", "", lambda h: h.shape.interiorMass / h.totalMass),
-    ("electricFraction", "Electric fraction of habitat power", "Ratios", "", "electricFraction"),
-    ("coolantVolumeFraction", "Coolant share of habitat volume", "Ratios", "", "connection.coolantVolumeFraction"),
-    ("lightVolumeFraction", "Light channel share of habitat volume", "Ratios", "", lambda h: h.lightCollection.lightVolume / h.shape.habVolume),
-    ("coRotationalLightFraction", "Co-rotating share of mirrors", "Ratios", "", "structure.coRotationalLightFraction"),
-    ("coRotationalElectricFraction", "Co-rotating share of PV", "Ratios", "", "structure.coRotationalElectricFraction"),
-    ("absFriction", "Absorption friction / cooling power", "Ratios", "", "absFriction"),
-    ("conFriction", "Connection friction / cooling power", "Ratios", "", "conFriction"),
-    ("emFriction", "Emission friction / cooling power", "Ratios", "", "emFriction"),
-]
-
-
-def getValue(hab, path):
-    try:
-        if callable(path):
-            v = path(hab)
-        else:
-            v = hab
-            for part in path.split("."):
-                v = getattr(v, part)
-    except (AttributeError, ZeroDivisionError):
-        return None
-    if isinstance(v, bool):
-        return v
-    if v is None or isinstance(v, str):
-        return v
-    v = float(v)
-    if math.isnan(v) or math.isinf(v) or abs(v) > 1e100:
-        return None
-    return float("%.5g" % v)
-
-
-def flags(hab):
-    f = {
-        "naturalCooling": bool(hab.insidePower == hab.hullPower),
-        "coolingPossible": bool(hab.isCoolingPossible),
-        "completeLighting": bool(hab.isCompleteLighting),
-        "unconcentratedLighting": bool(hab.lightCollection.isUnconcentratedLightingPossible),
-        "fullMirrorCoRotation": bool(hab.structure.coRotationalLightFraction >= 1) if hasattr(hab.structure, "coRotationalLightFraction") else True,
-        "fullPVCoRotation": bool(hab.structure.coRotationalElectricFraction >= 1),
-        "belowCoRotationalRadius": bool(hab.shape.rotationalRadius <= hab.structure.coRotationalRadius),
-        "rotationBelow3rpm": bool(hab.structure.rotationRate_rpm <= 3),
-    }
-    reports = []
-    if not hab.isCompleteLighting:
-        reports.append(hab.lightingReport)
-    if not hab.isCoolingPossible:
-        reports.append(hab.coolingReport)
-    return f, reports
-
-
-def results(hab):
-    return {key: getValue(hab, path) for key, _, _, _, path in QUANTITIES}
-
-
-def gravityDistribution(hab, inp):
-    g = hab.gravity
-    total = sum(g.groundAreas)
-    n = len(g.groundRadii)
-    return {
-        "gravity": [float("%.4g" % (g.groundRadii[i] / hab.shape.rotationalRadius * inp.maxGravity)) for i in range(n)],
-        "groundFraction": [float("%.4g" % (g.groundAreas[i] / total)) if total > 0 else 0 for i in range(n)],
-        "floorVolume": [float("%.4g" % v) for v in g.floorVolumes],
-        "hullArea": [float("%.4g" % v) for v in g.hullAreas],
-    }
-
-
-# ---------------------------------------------------------------- model runs
-def computeHabitats(inp, pops):
-    tempShape = Shape(inp, pops[0] * inp.volumePerPerson)
-    hullPowerPerSurface = HullTransfer(inp, tempShape.crossSection / tempShape.hullSurface).powerPerSurface
-    habs = []
-    for pop in pops:
-        power = pop * inp.powerPerPerson
-        try:
-            if inp.isFrictionOptimized:
-                habs.append(optimizer.getOptimizedResult(inp, power, hullPowerPerSurface))
-            else:
-                habs.append(Habitat(inp, power, inp.absorptionFrictionFraction, inp.connectionFrictionFraction,
-                                    inp.emissionFrictionFraction, hullPowerPerSurface))
-        except Exception as e:  # e.g. "Dumbbell too asymmetric" at some sizes
-            habs.append(None)
-    return habs
-
-
+# ---------------------------------------------------------------- sketches
 def renderSketch(hab, inp, title, fileName):
     sketch = Sketch(shape=hab.shape, corot_limit=hab.structure.coRotationalRadius,
                     light_radius=hab.lightRadius, collection_radius=hab.collectionRadius,
@@ -227,6 +61,11 @@ def parseParameters():
                 comment = (comment[:um.start()] + comment[um.end():]).strip(" ,")
             params.append({"name": name, "group": group, "expr": expr, "comment": comment,
                            "unit": unit.replace("**", "^"), "value": formatValue(getattr(DefaultInput, name))})
+            if name in KEY_PARAMETERS:
+                params[-1]["key"] = True
+    missing = set(KEY_PARAMETERS) - {p["name"] for p in params}
+    if missing:
+        raise Exception("KEY_PARAMETERS names unknown parameters: " + ", ".join(sorted(missing)))
     return params
 
 
@@ -258,50 +97,9 @@ def overrides(inp, params):
     return out
 
 
-# ---------------------------------------------------------------- limits of the size scan
-def scanLimits(habs):
-    """Structured version of Output.print_Limits."""
-    checks = [
-        ("Hull mass exceeds interior mass", "below", lambda h: h.shape.hullMass < h.shape.interiorMass, True),
-        ("Rotation rate exceeds 3 rpm", "below", lambda h: h.structure.rotationRate_rpm < 3, True),
-        ("Natural cooling through the hull is no longer sufficient", "above", lambda h: h.insidePower > h.hullPower, False),
-        ("Complete cooling is no longer possible", "above", lambda h: not h.isCoolingPossible, False),
-        ("PV can no longer fully co-rotate", "above", lambda h: h.structure.coRotationalElectricFraction < 1, False),
-        ("Mirrors can no longer fully co-rotate", "above", lambda h: h.structure.coRotationalLightFraction < 1, False),
-        ("Complete lighting is no longer possible", "above", lambda h: not h.isCompleteLighting, False),
-        ("Rotational radius surpasses the critical co-rotational radius", "above", lambda h: h.shape.rotationalRadius > h.structure.coRotationalRadius, False),
-        ("Cooling mass surpasses the interior mass", "above", lambda h: h.totalCoolingMass > h.shape.interiorMass, False),
-        ("Structural mass surpasses the hull mass", "above", lambda h: h.structure.totalStructuralMass > h.shape.hullMass, False),
-        ("Structural mass surpasses the interior mass", "above", lambda h: h.structure.totalStructuralMass > h.shape.interiorMass, False),
-    ]
-    out = []
-    for label, kind, pred, _ in checks:
-        # like Output.print_Limits: the first (smallest) size at which the condition holds
-        hit = next((h for h in habs if h is not None and pred(h)), None)
-        if hit is not None:
-            out.append({"label": label, "kind": kind, "population": getValue(hit, "population"),
-                        "volume": getValue(hit, "shape.habVolume"), "power": getValue(hit, "habPower"),
-                        "report": getattr(hit, "coolingReport", "") if "cooling" in label.lower() and not hit.isCoolingPossible
-                                  else (getattr(hit, "lightingReport", "") if "lighting" in label.lower() else "")})
-    best, bestFrac = None, 0
-    for h in habs:
-        if h is None:
-            continue
-        frac = h.shape.interiorMass / h.totalMass
-        if frac < bestFrac:
-            break
-        best, bestFrac = h, frac
-    if best is not None:
-        out.append({"label": "Maximum interior mass fraction (%.3f), i.e. minimum mass per volume" % bestFrac, "kind": "at",
-                    "population": getValue(best, "population"), "volume": getValue(best, "shape.habVolume"),
-                    "power": getValue(best, "habPower"), "report": ""})
-    return out
-
-
 # ---------------------------------------------------------------- sets
 def buildSet(cls, setId, title, description, params, withSketch=True):
     inp = cls()
-    inp.label = []  # the class attribute is shared between input classes
     runs = []
     n = inp.numberRuns
     for iRun in range(n):
@@ -311,14 +109,12 @@ def buildSet(cls, setId, title, description, params, withSketch=True):
         else:
             label = title
         pop = inp.population if not isinstance(inp.population, list) else inp.population[0]
-        hab = computeHabitats(inp, [pop])[0]
+        hab = computeHabitats(inp, [pop], skipErrors=True)[0]
         if hab is None:
             runs.append({"label": label, "error": "model could not be computed"})
             continue
-        f, reports = flags(hab)
-        run = {"label": label, "shape": inp.shapeType.name, "overrides": overrides(inp, params),
-               "results": results(hab), "flags": f, "reports": reports,
-               "gravity": gravityDistribution(hab, inp), "maxGravity": inp.maxGravity}
+        run = {"label": label, "overrides": overrides(inp, params)}
+        run.update(runResult(hab, inp))
         if withSketch:
             fileName = "%s_%d.png" % (setId, iRun)
             print("  sketch", fileName)
@@ -334,7 +130,7 @@ def buildScan(cls, params, numberOfModels=None):
     if numberOfModels and numberOfModels < len(pops):
         step = len(pops) / numberOfModels
         pops = [pops[int(i * step)] for i in range(numberOfModels)] + [pops[-1]]
-    habs = computeHabitats(inp, pops)
+    habs = computeHabitats(inp, pops, skipErrors=True)
     series = {key: [] for key, *_ in QUANTITIES}
     flagSeries = {"coolingPossible": [], "completeLighting": [], "naturalCooling": []}
     for h in habs:
@@ -357,7 +153,6 @@ def buildScan(cls, params, numberOfModels=None):
 def buildShapeScan(cls, params, numberOfModels):
     """The seven shapes of a SizeInput class over the default size range (hull & structural mass)."""
     inp = cls()
-    inp.label = []
     base = DefaultInput()
     pops = base.population
     step = len(pops) / numberOfModels
@@ -365,7 +160,7 @@ def buildShapeScan(cls, params, numberOfModels):
     runs = []
     for iRun in range(inp.numberRuns):
         inp.changeParameters(iRun)
-        habs = computeHabitats(inp, pops)
+        habs = computeHabitats(inp, pops, skipErrors=True)
         runs.append({
             "label": inp.label[iRun], "shape": inp.shapeType.name,
             "hullMassPerVolume": [getValue(h, lambda x: x.shape.hullMass / x.shape.habVolume) if h else None for h in habs],
@@ -412,7 +207,24 @@ def main():
         f.write("window.SH_DATA = ")
         json.dump(data, f, separators=(",", ":"), ensure_ascii=False)
         f.write(";\n")
+    stampStartPage(data["generated"])
     print("wrote docs/data.js in %.0f s" % (time.time() - t0))
+
+
+def stampStartPage(date):
+    """Writes the date of this build into the footer of the start page, which loads no data.js."""
+    path = os.path.join(DOCS, "index.html")
+    if not os.path.exists(path):
+        print("warning: no build date written, docs/index.html is missing")
+        return
+    with open(path, encoding="utf-8", newline="") as f:
+        page = f.read()
+    stamped, n = re.subn(r'(<time id="buildDate"[^>]*>)[^<]*(</time>)', lambda m: m.group(1) + date + m.group(2), page)
+    if n != 1:
+        print("warning: no build date written, docs/index.html has no <time id=\"buildDate\">")
+    elif stamped != page:
+        with open(path, "w", encoding="utf-8", newline="") as f:
+            f.write(stamped)
 
 
 if __name__ == "__main__":
