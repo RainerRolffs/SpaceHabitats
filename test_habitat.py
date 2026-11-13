@@ -1,10 +1,11 @@
 import math
 import unittest
 
+import optimizer
 from habitat import Habitat
-from helpers import ShapeType
+from helpers import ShapeType, CoolingHelper
 from input import Input
-from predefinedInputs import DefaultInput
+from predefinedInputs import DefaultInput, Examples, SmallInput
 
 
 class TestHabitat(unittest.TestCase):
@@ -17,6 +18,36 @@ class TestHabitat(unittest.TestCase):
     def test_habitat(self):
         res = Habitat(self.inp, 1e10, .01, .01, .01)
         self.assertAlmostEqual(math.log10(res.totalCoolingMass), 8.964883982294, 12)
+
+    def test_flow_temperature_difference_below_habitat_range(self):
+        self.inp.tempDiffFlow = 10  # less than maxHabTemp - minHabTemp = 15
+        cooling = CoolingHelper(self.inp)
+        self.assertAlmostEqual(cooling.incomingTemp, self.inp.minHabTemp - self.inp.minTempDiffHabCoolant)
+        self.assertAlmostEqual(cooling.outgoingTemp, cooling.incomingTemp + 10)
+        res = Habitat(self.inp, 1e10, .01, .01, .01)
+        self.assertGreater(res.totalCoolingMass, 0)
+
+    def test_optimizer(self):
+        self.inp.isFrictionOptimized = True
+        fixed = Habitat(self.inp, 1e10, .01, .01, .01)
+        res = optimizer.getOptimizedResult(self.inp, 1e10, fixed.hullPowerPerSurface)
+        self.assertLess(res.totalCoolingMass, fixed.totalCoolingMass)
+
+    def test_optimizer_without_cooling(self):
+        self.inp.concentrationFactor = 1  # no window cooling, and a habitat this small loses all heat through its hull
+        fixed = Habitat(self.inp, 1e3, .01, .01, .01)
+        self.assertEqual(fixed.coolingPower, 0)
+        res = optimizer.getOptimizedResult(self.inp, 1e3, fixed.hullPowerPerSurface)
+        self.assertEqual(res.coolingPower, 0)
+        self.assertEqual(res.totalCoolingMass, 0)
+
+    def test_labels_are_not_shared_between_inputs(self):
+        examples, small = Examples(), SmallInput()
+        examples.changeParameters(0)
+        small.changeParameters(0)
+        self.assertEqual(examples.label, ["XS - Dumbbell"])
+        self.assertEqual(small.label, ["Cylinder"])
+        self.assertEqual(DefaultInput().label, [])
 
     def test_shape_gravity(self):
         self.are_shape_gravity_consistent(ShapeType.Cylinder)
