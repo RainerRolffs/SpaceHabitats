@@ -1,0 +1,838 @@
+# Website, playground and flight mode: implementation plan
+
+Status: plan, nothing built yet. Written 2026-11-12. Revised the same day: three
+separate pages with a start page, a workbench layout for the playground, and flight
+as an overlay. Revised 2026-11-13: the results page is shortened.
+
+The website in `docs/` becomes three pages:
+
+- A **start page** with a short overview that opens the papers, the published
+  results, the playground, and the code on GitHub.
+- The **results page**, a shortened version of today's `docs/index.html`. It presents
+  the published results, stays a fixed reference, and points to the playground for
+  detail such as the full list of default parameters.
+- The **playground**, where a visitor opens a predefined model, changes any input
+  parameter, sees results and plots update, looks at the habitat in 3D, and flies
+  towards it like an approaching spaceship.
+
+The Python model stays the single source of truth. It runs unchanged in the browser
+through Pyodide. The 3D view and the flight mode are drawn with three.js from geometry
+that the Python code exports.
+
+## 1. Scope
+
+In scope:
+
+- A new start page `docs/index.html`, specified in 3.2.
+- Today's page moves to `docs/results.html` and is shortened as specified in 3.3.
+- A new page `docs/playground.html` in the workbench layout of 3.4.
+- A site header shared by the three pages.
+- A parameter form for all 73 inputs of `DefaultInput`, with the predefined input
+  classes as presets.
+- Live results for one habitat: result table, status flags, model warnings, gravity
+  distribution.
+- A size scan for the edited parameters with the six scaling charts of the results page.
+- A three.js viewer with orbit navigation.
+- A flight mode as a full-window overlay on the playground, specified in 3.5 and
+  section 7: initial position and velocity, thrust control, view control, rotating
+  habitat, instrument readouts.
+
+Out of scope for this plan:
+
+- Any change to the physics of the model, apart from the bug fixes in milestone 0.
+- A server. Everything runs in the visitor's browser.
+- Orbital mechanics. The habitat's own gravity is negligible and the Sun's gravity
+  acts equally on ship and habitat over these distances.
+- Multiplayer, saving flights, or sound.
+- Merging results page and playground into one page. This was considered and
+  rejected: the published results should stay recognisable as such.
+
+## 2. Decisions
+
+Settled in the earlier discussion:
+
+| Topic | Decision | Reason |
+|---|---|---|
+| Where the model runs | Pyodide in a web worker | No second copy of 950 lines of physics, no server |
+| 3D library | three.js | Free camera, field of view, depth range and frame rate that Plotly's 3D cannot give |
+| 2D charts | Plotly, as on the results page | Already used, chart code can be shared |
+| Geometry source | Exported from Python as neutral mesh data | Matplotlib sketch, viewer and flight mode all draw the same shapes |
+| Site structure | Three separate pages: start page, results, playground | Published results stay a fixed reference, the playground is a tool, the start page routes between them |
+| Results page | Shortened to the results and the key assumptions behind them. It points to the playground for the full parameter list and for any single model | Overview and papers are on the start page, and the playground shows parameters better than a static table |
+| Playground layout | Workbench: parameter form on the left, 3D view and results pinned on the right | The effect of an edit is visible while editing |
+| Predefined models | Opened through a model picker in the playground, and through links from the results page | One way in for all 29 predefined models |
+| Flight mode | Full-window overlay opened from the 3D view | It needs the whole screen, the mouse and the keyboard |
+
+Open, with the default this plan assumes. Each can be changed before its milestone starts.
+
+| # | Question | Assumed default |
+|---|---|---|
+| D1 | Hosting | GitHub Pages serving the `docs/` folder |
+| D2 | Libraries from CDN or copied into the repo | CDN with pinned versions first, vendoring as an optional last step |
+| D3 | Does thrust follow the view direction | Yes, with a free-look key that turns the head without turning the ship |
+| D4 | What happens on contact with the hull | Milestone 6 flies through. Milestone 7 adds a contact stop |
+| D5 | Is friction optimisation exposed in the form | Yes, after the optimizer fix in milestone 0 |
+| D6 | Can the playground live inside the Claude artifact | No. The artifact stays the read-only results page and links to the hosted site. Its security policy blocks the runtime downloads Pyodide needs |
+| D7 | Where the start page opens the papers | Two links per paper: the published version at NSS or ResearchGate, and the PDF in the repository's `papers/` folder on GitHub. No copies in `docs/` |
+| D8 | Picture on the start page | One of the existing sketch images at first. After milestone 3 it can become a slowly turning live habitat |
+| D9 | Where the two model chains of today's page go, from sunlight to radiator and from radius to structure | To the start page, as one compact block "How the model works" below the destinations |
+| D10 | Which parameters count as key assumptions on the results page | The fourteen listed in 3.3. The list is short and easy to change |
+
+Verified library versions on 2026-11-12:
+
+| Library | Version | URL base |
+|---|---|---|
+| Pyodide | 314.0.7 | `https://cdn.jsdelivr.net/pyodide/v314.0.7/full/` |
+| three.js | 0.187.0 | `https://cdn.jsdelivr.net/npm/three@0.187.0/` |
+| three-mesh-bvh, milestone 7 only | 0.9.18 | `https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.9.18/` |
+| Plotly | 3.1.0 | `https://cdnjs.cloudflare.com/ajax/libs/plotly.js/3.1.0/` |
+
+Pyodide's first load is about 12 MB before compression: 9.6 MB WebAssembly and
+2.6 MB standard library. numpy comes on top when the viewer opens. The browser
+caches all of it afterwards.
+
+## 3. Architecture
+
+### 3.1 Site structure
+
+```mermaid
+flowchart TD
+  Start[index.html: start page]
+  Results[results.html: published results]
+  Play[playground.html: workbench]
+  Fly[Flight overlay]
+  Papers[Papers: NSS, ResearchGate, PDFs on GitHub]
+  Code[Code on GitHub]
+  Start --> Papers
+  Start --> Results
+  Start --> Play
+  Start --> Code
+  Results -- Open in playground, preset in the URL --> Play
+  Play -- Fly --> Fly
+  Fly -- Close --> Play
+```
+
+All three pages carry the same header: the site name, which leads to the start page,
+then Results, Playground, Papers and GitHub. Papers leads to the papers block of the
+start page. The header is five links of plain HTML repeated in each page, with the
+current page marked. The pages share `site.css`, so they look like one site.
+
+### 3.2 Start page
+
+Purpose: say in a few sentences what the model is, and send the visitor to one of
+four places. It is the page GitHub Pages serves first.
+
+Content, top to bottom:
+
+1. **Title and overview.** "Energy flow and rotation in space habitats", the author,
+   and three or four sentences: what a rotating habitat must do, what the model
+   computes, and over which range of sizes. The text of today's hero can be reused.
+2. **One picture.** A habitat sketch with a one-line legend of the colours. See D8.
+3. **Four destinations**, as equal entries in one row that wraps on narrow screens.
+   Each has a title, one sentence, and its links:
+
+   | Destination | Sentence | Opens |
+   |---|---|---|
+   | Papers | The model and its results in three publications | For each of the three papers, the published version and the PDF on GitHub |
+   | Results | Key assumptions, scaling over 14 orders of magnitude, seven shapes at three sizes | `results.html` |
+   | Playground | Change any parameter, see the habitat in 3D, fly to it | `playground.html` |
+   | Code | The Python model, with instructions to run it | The GitHub repository |
+
+   The three papers are "A Physical Model of the Energy Flow in Space Habitats",
+   "Rotation of Space Habitats" and "Spreading Life to Space Habitats", with the
+   addresses already listed in `README.txt`.
+4. **How the model works.** The two chains of today's page in compact form: the
+   energy path from sunlight to radiator, and the rotation path from radius to
+   structure. See D9.
+5. **Footer.** Author, date of the last build, a line on how the pages relate.
+
+Rules:
+
+- The page is static. It loads no Plotly, no `data.js`, no Pyodide, so it opens at once.
+- The Playground entry is hidden until milestone 1 is finished.
+- Links that leave the site say where they go.
+
+### 3.3 Results page
+
+Purpose: present the published results as a fixed reference. The page is today's
+`docs/index.html` under the name `results.html`, cut to about half its length.
+Everything that explains, lists every input, or invites trying things out moves to
+the start page or the playground.
+
+| Today | In the shortened page |
+|---|---|
+| Hero with overview, paper links and four fact tiles | A title and two sentences. Overview and paper links are on the start page |
+| Model: energy chain and rotation chain | Removed. Moves to the start page, see D9 |
+| Inputs: table of all 73 parameters, with a selector for the input sets | Replaced by "Key assumptions", described below |
+| Size scan: six charts and the list of limits | Kept in full. The charts sit two abreast on wide screens, which halves the height of the section |
+| Examples: six cards and the gravity chart | Kept |
+| Shapes: sketch gallery, comparison table, two charts | Kept. Gallery and table merge: the sketches become the header row of the table |
+| Proposal: own section with one card | Becomes a seventh card after the examples, labelled as the proposal |
+| Reproduce: commands to rebuild and run | Removed. The commands move to the README, which the Code entry of the start page opens |
+| "All results" dialog per habitat | Kept behind its button |
+
+**Key assumptions.** One compact table replaces the parameter section:
+
+- About fourteen defaults that set the scale of all results: `volumePerPerson`,
+  `powerPerPerson`, `interiorMassPerPerson`, `hullSurfaceDensity`, `maxGravity`,
+  `airPressure`, `stressPerDensity`, `constantFloorHeight`, `variableFloorHeight`,
+  `solarDistance`, `electricFraction`, `electricEfficiency`, the habitat temperature
+  range, and `coolantType`. `build.py` marks them with a `key` flag in `data.js`.
+- Below it one line per input set, naming only what that set changes. The proposal
+  changes twenty parameters and gets a count with a link instead of a list.
+- A link "All 73 parameters with their defaults" opens the playground with the
+  default model, where the form is the complete list.
+
+**Links into the playground.** These are what lets the page be short:
+
+| Where | Link | Opens |
+|---|---|---|
+| Key assumptions | All 73 parameters with their defaults | The playground with the default model |
+| Each input set line | Parameters of this set | The playground with that model and the "changed only" switch on |
+| Each example, shape and proposal card | Open in playground | The playground with that model |
+| Size scan | Try other parameters | The playground on its Size scan tab |
+
+Rules:
+
+- No number on the page changes. What stays is computed and shown as today.
+- The page still works alone, without the playground: every figure, table and
+  dialog that remains needs only `data.js` and the sketch images.
+- Until the playground exists, the full parameter table stays available as a
+  collapsed block under the key assumptions. Milestone 1 replaces it with the link.
+- The Claude artifact is published from this page. Its playground links point to
+  the hosted site.
+
+### 3.4 Playground workbench
+
+One screen without page scrolling on a desktop. The two panes scroll on their own.
+
+```
++----------------------------------------------------------------------------+
+| Space Habitats      Results   Playground   Papers   GitHub                  |  site header
++----------------------------------------------------------------------------+
+| M, Torus: 3 changes    [Open model] [Reset] [Copy link]        model ready  |  state bar
++-----------------------------+----------------------------------------------+
+| [search parameters........] |                                              |
+| [ ] changed only            |   3D view                             [Fly]  |
+|                             |   orbit, zoom, view options                  |
+| v Habitat                   |                                              |
+|   population       [10000]  +----------------------------------------------+
+|   volumePerPerson  [1600 ]  | Summary | Results | Gravity | Size scan      |
+| v Geometry                  |                                              |
+|   shapeType       [Torus v] |   key numbers, status flags, warnings        |
+| > Structural Integrity      |                                              |
+| > Energy Collection   ...   |                                              |
++-----------------------------+----------------------------------------------+
+        form pane                          view and result pane
+```
+
+**State bar.** Names the model that is open and counts the parameters that differ
+from it. "Reset" returns to the opened model. "Copy link" copies the URL of 5.5.
+On the right it shows the model status: loading, computing, ready, or an error.
+
+**Form pane**, about 380 px wide:
+
+- The parameters in the groups of the source, each group collapsible. Habitat and
+  Geometry start open.
+- A search field that filters by name and description, and a "changed only" switch.
+- Each changed field is marked, shows the value of the opened model, and can be
+  reset on its own.
+- Geometry parameters the chosen shape does not use are dimmed.
+- Model errors appear at the top of the pane and at the field concerned.
+
+**View and result pane**, the rest of the width:
+
+- Upper part: the 3D view. Until milestone 3 it shows the sketch image of the opened
+  model. Controls in its corner: view options, frame habitat, expand, and "Fly".
+- Lower part: four tabs.
+
+  | Tab | Content | From milestone |
+  |---|---|---|
+  | Summary | Eight key numbers, status flags, model warnings | 1 |
+  | Results | All 80 quantities by group, with a filter | 1 |
+  | Gravity | Ground gravity distribution | 1 |
+  | Size scan | Run button, six scaling charts, limits | 4 |
+
+- Either part can be expanded to the whole pane and restored. The divider between
+  them can be dragged.
+
+**Model picker.** "Open model" shows a dialog with all predefined models, grouped as
+Default, Examples, Small, Medium, Large and Proposal. Each entry shows its sketch
+image, label, shape and population, taken from `data.js`. Choosing one replaces the
+current parameters. If there were edits, a notice offers to undo the replacement for
+a few seconds, so no confirmation question is needed. The same models can be opened
+from outside with a preset in the URL, which is how the results page links here.
+The playground starts with the medium torus unless the URL says otherwise.
+
+**Narrow screens**, below about 900 px: one column. The 3D view and the Summary stay
+on screen, the form opens as a drawer from a "Parameters" button, and the tabs follow
+below.
+
+### 3.5 Flight overlay
+
+- "Fly" in the 3D view opens an overlay that covers the whole window. A button in the
+  overlay switches to true full screen.
+- The overlay shows the same scene with the same renderer. The canvas moves into the
+  overlay, so no second graphics context is created and nothing reloads.
+- On top of the scene: the HUD of 7.6, a collapsible panel for the initial conditions
+  of 7.5, and a key reference that can be hidden.
+- The model is frozen during flight. Parameters cannot be changed while the overlay
+  is open.
+- Flight keys work only while the overlay is open, so they never interfere with
+  typing in the form.
+- Leaving: the Close button, or Esc twice. The first Esc releases the mouse. The
+  workbench returns as it was, with the orbit camera where it was before.
+- The initial conditions are part of the URL of 5.5, with a flag that opens the
+  overlay directly. A link can therefore start in flight.
+
+### 3.6 Playground runtime
+
+```mermaid
+flowchart LR
+  subgraph Page[playground.html, main thread]
+    Form[Parameter form and presets]
+    Results[Result table, flags, charts]
+    Viewer[three.js viewer]
+    Flight[Flight mode: physics, controls, HUD]
+  end
+  subgraph Worker[Web worker]
+    Py[Pyodide]
+    Api[webapi.py]
+    Model[Model modules, unchanged]
+    Geo[geometry.py]
+  end
+  Form -- params --> Worker
+  Api --> Model
+  Api --> Geo
+  Worker -- results, scan chunks --> Results
+  Worker -- mesh parts as typed arrays --> Viewer
+  Viewer --- Flight
+```
+
+Principles:
+
+- The main thread never blocks. All Python runs in the worker.
+- Requests carry an id. The page ignores every answer except the one to its latest request.
+- Geometry travels as transferable `Float32Array` and `Uint32Array` buffers, never as JSON.
+- The flight physics is a small pure JavaScript module with no dependency on three.js,
+  so it can be tested with `node --test`.
+
+## 4. Files
+
+New and changed files. Generated files are marked.
+
+```
+SpaceHabitats/
+  geometry.py              new   mesh generation, numpy only, no matplotlib
+  webapi.py                new   compute(), scan_chunk(), geometry() for the worker and build.py
+  sketch.py                edit  draws from geometry.py instead of building grids itself
+  helpers.py               edit  bug fix, milestone 0
+  optimizer.py             edit  bug fix, milestone 0
+  test_geometry.py         new
+  test_webapi.py           new
+  docs/
+    build.py               edit  imports QUANTITIES etc. from webapi.py, copies model into docs/py/
+    index.html             new   start page, static
+    results.html           move  today's index.html, shortened as in 3.3, shared header and stylesheet
+    playground.html        new   workbench
+    site.css               new   design tokens, site header and shared components, moved out of today's index.html
+    data.js                gen   gains parameter types, form constraints and the key-assumption flag
+    py/*.py                gen   copies of the model modules for the worker
+    js/
+      worker.js            new   loads Pyodide, answers requests
+      model-client.js      new   promise wrapper around the worker, latest-wins logic
+      workbench.js         new   panes, divider, tabs, state bar, narrow-screen drawer
+      picker.js            new   model picker dialog
+      form.js              new   builds the form from data.js, search, change marks, URL state
+      results.js           new   result table, flags, warnings
+      charts.js            new   Plotly charts, shared with results.html
+      viewer.js            new   three.js scene, materials, orbit mode
+      flightcore.js        new   pure physics and frame conversions
+      flight.js            new   flight overlay, input handling, camera, time warp
+      hud.js               new   instrument readouts
+      test/flightcore.test.js  new
+```
+
+`docs/py/` is needed because GitHub Pages serves only `docs/` and cannot reach the
+model files in the repository root. `build.py` copies them, so they are never edited by hand.
+
+## 5. Interfaces
+
+### 5.1 Parameter metadata in `data.js`
+
+`parseParameters()` in `docs/build.py` already yields `name`, `group`, `expr`,
+`comment`, `unit`, `value`. It gains:
+
+| Field | Content |
+|---|---|
+| `type` | `number`, `enum` or `bool` |
+| `default` | the raw value: a number, an enum member name, or a boolean |
+| `choices` | for enums, the member names of `ShapeType`, `CoolantType`, `PlotHullGroundType` |
+| `min`, `max` | from a hand-written constraints table in `build.py`, see below |
+| `appliesTo` | for geometry parameters, the shape types that use them, taken from the source comments |
+
+Of the 73 parameters, 68 are numbers, 3 are enums and 1 is a boolean. The last one,
+`population`, is a list in `DefaultInput` and becomes a single number in the
+playground, default 10,000.
+
+The constraints table is the only hand-maintained metadata. It holds what the code
+assumes but does not state: fractions lie in 0 to 1, densities and conductivities are
+positive, `maxHabTemp` exceeds `minHabTemp`, and so on. A parameter missing from the
+table gets `min: 0` and a build warning.
+
+### 5.2 Python API, `webapi.py`
+
+```python
+make_input(params: dict) -> DefaultInput       # sets attributes, converts enum names
+compute(params: dict) -> dict                  # one habitat
+scan_chunk(params: dict, populations: list) -> dict   # several sizes, series only
+geometry(params: dict, resolution: int, ground: str) -> list   # mesh parts
+```
+
+`compute` returns the structure `build.py` writes per run today, so page code is shared:
+
+```
+{ ok: true,
+  results: {quantityKey: number|null, ...},     # the 80 QUANTITIES
+  flags:   {coolingPossible: bool, ...},
+  reports: [str, ...],
+  gravity: {gravity: [...], groundFraction: [...], floorVolume: [...], hullArea: [...]},
+  scene:   {rotationRate, rotationalRadius, coRotationalRadius, lightRadius,
+            collectionRadius, emissionRadius, emissionLength, boundingRadius} }
+```
+
+On an exception it returns `{ok: false, error: {type, message, parameterHint}}`.
+`parameterHint` names the likely input for known cases such as "Dumbbell too asymmetric".
+
+`QUANTITIES`, `getValue`, `flags`, `results`, `gravityDistribution` and `scanLimits`
+move from `docs/build.py` into `webapi.py`. `build.py` imports them. This is a move,
+not a rewrite.
+
+### 5.3 Mesh part
+
+`geometry()` returns a list of parts. One part:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `name` | str | `hull`, `hull_lit`, `hull_pv`, `floor_3`, `spiral`, `mirror`, `pv_ring`, `radiator_upper`, `axis`, `corot_limit`, ... |
+| `kind` | str | `surface` or `line` |
+| `positions` | float32, n by 3 | vertices in metres, habitat frame, z towards the Sun |
+| `indices` | uint32, m by 3 | triangles. Absent for lines |
+| `color` | [r, g, b] | the colours of the current sketch |
+| `opacity` | float | 1, or the alpha the sketch uses |
+| `corotating` | bool | false for the part of mirrors and PV beyond the co-rotation limit, and for helper lines |
+| `helper` | bool | true for axis and co-rotation circle, which the viewer can hide |
+
+Rules for the generator:
+
+- A `resolution` argument replaces the fixed sample counts. `sketch.py` uses up to
+  1000 by 1000 points per surface, which is a million vertices for one tube and more
+  than ten million for flat floors. The viewer asks for 96 by default and 192 on demand.
+- The current code masks cut-outs with NaN. `geometry.py` builds the triangle index
+  itself and drops every triangle that has a masked vertex, so no NaN reaches the browser.
+- Mirrors and the PV ring are split at `maxCollectionToCoRotRadius` times the
+  co-rotational radius into a co-rotating and a stationary part, matching what
+  `structure.py` assumes for their mass.
+- Spiral floors need a radial sample count that follows the number of turns, at least
+  24 points per turn, capped by a vertex budget.
+- Target budget: at most 300,000 triangles for a whole habitat at default resolution.
+
+### 5.4 Worker protocol
+
+Requests: `{id, type, ...}` with `type` one of `init`, `compute`, `scan`, `geometry`.
+Answers: `{id, ok, result}` or `{id, ok: false, error}`. Scans also send
+`{id, progress, partial}` events.
+
+A running Python call cannot be interrupted on GitHub Pages, because that needs
+cross-origin isolation headers the host does not send. So the worker never runs long
+calls. A scan of 100 sizes is cut into chunks of 10. Between chunks the worker checks
+whether a newer request arrived and drops the old scan if so.
+
+### 5.5 URL state
+
+The page writes the preset name and every parameter that differs from it into the URL
+hash, for example `#preset=M.3&population=50000&torusHabToRotRadius=0.15`. Opening
+such a link restores the model. Flight initial conditions use the same mechanism.
+Two view flags serve the links from the results page: `changed=1` turns on the
+"changed only" switch of the form, and `tab=scan` opens the Size scan tab.
+
+## 6. Milestones
+
+Each milestone ends in something usable and has its own acceptance check.
+Sizes are relative: S is about one working session, M two to three, L four or more.
+
+### Milestone 0: fixes, shared code, site structure and start page. Size M
+
+1. Fix `CoolingHelper` in `helpers.py`. The branch for `maxHabTemp - minHabTemp >= tempDiffFlow`
+   reads `inp.incomingTemp`, which does not exist. Verified: setting `tempDiffFlow = 10`
+   raises `AttributeError`. It should read `self.incomingTemp`. A playground user would
+   hit this at once.
+2. Fix `optimizer.getOptimizedResult`. The zero-cooling path calls `Habitat(power, 0, 0, 0)`
+   without `inp`. I could not reach that path with the default inputs, but it fails if reached.
+3. Make `label` an instance attribute in `DefaultInput.__init__`. As a class attribute
+   it is shared by all input classes, which mixes labels when several run in one process.
+4. Add `webapi.py` by moving the export helpers out of `docs/build.py`. Add `make_input`
+   and `compute`.
+5. Add `test_webapi.py`: for every preset run, `compute` must equal the values of the
+   normal path through `main.computeSizes`. Invalid inputs must return an error
+   object, never raise.
+6. Rename `docs/index.html` to `docs/results.html`. Move its CSS into `docs/site.css`
+   and its chart helpers into `docs/js/charts.js`.
+7. Shorten the results page as specified in 3.3: short title block, key assumptions
+   in place of the parameter section, size scan charts two abreast, shapes gallery
+   merged into the table, proposal as a seventh card, model chains and reproduce
+   section removed. `build.py` adds the `key` flag. The full parameter table stays
+   as a collapsed block for now.
+8. Add the shared site header of 3.1 to the results page. Its own section links,
+   now Assumptions, Size scan, Examples and Shapes, move into a second row below it.
+9. Build the start page `docs/index.html` as specified in 3.2, with the model chains
+   taken over from today's page and the Playground entry hidden for now.
+10. Move the reproduce commands from the results page into the README, with the new
+    file names.
+
+Noticed in passing, not required here: in `main.py` the messages for `--power` and
+`--volume` multiply a formatted string by a float and raise `TypeError`.
+
+Acceptance: all existing tests and the two new test files pass. `python docs/build.py`
+produces a `data.js` with the same numbers as today. Every number and chart that
+remains on the results page equals today's, and the page is about half as long.
+The start page opens the three papers, the results page and the repository, and the
+results page leads back to it. The site can go live in this state.
+
+### Milestone 1: model in the browser and workbench. Size M to L
+
+1. `build.py` copies the eleven model modules plus `predefinedInputs.py`, `input.py`
+   and `webapi.py` into `docs/py/` and writes a manifest with their names.
+2. `worker.js`: load Pyodide, fetch the files of the manifest into its file system,
+   import `webapi`, answer `compute`. numpy is not loaded yet.
+3. `model-client.js`: `compute(params)` returns a promise, with request ids and latest-wins.
+4. `playground.html` in the workbench layout of 3.4, built by `workbench.js`: site
+   header, state bar, form pane, and the view and result pane. The upper part shows
+   the sketch image of the opened model until the viewer exists. While Pyodide
+   starts, the results of the opened model from `data.js` are shown, so the page is
+   never empty.
+5. `form.js`: one control per parameter from the metadata, grouped as in the source.
+   Number fields accept `1e6` notation. Geometry parameters that the chosen shape
+   does not use are dimmed. Each changed field shows its preset value and a reset button.
+6. `picker.js`: the model picker of 3.4 with Default, the six Examples, seven shapes
+   each for S, M and L, and Proposal. Opening one applies the overrides `data.js`
+   already stores per run. Replacing edits can be undone.
+7. `results.js`: the tabs Summary, Results and Gravity of 3.4, with the status pills
+   and warnings of the results page. Changed inputs recompute after a 150 ms pause.
+8. Errors from the model appear next to the form, name the parameter if known, and
+   leave the last valid results on screen, marked as stale.
+9. URL state as in 5.5, including the `changed` flag, and the state bar with change
+   count, Reset and Copy link.
+10. The narrow-screen layout of 3.4.
+11. Show the Playground entry on the start page and in the site header.
+12. On the results page, replace the collapsed full parameter table by the link
+    "All 73 parameters with their defaults", and add the links per input set, as in 3.3.
+
+Acceptance: at a window of 1280 by 720 px the form, the picture and the Summary are
+visible together without scrolling the page. At 400 px width the page works in one
+column. Every preset reproduces the numbers on the results page to the displayed
+precision. A parameter change updates the results in under 100 ms after Pyodide has
+loaded. Measure and record the actual Pyodide start time and per-habitat time here,
+because the scan design in milestone 4 depends on them. Natively one habitat takes
+0.2 to 0.8 ms.
+
+### Milestone 2: geometry export. Size M
+
+1. `geometry.py`: a `Geometry` class with the constructor arguments of today's `Sketch`.
+   One generator per part, ported from the `draw_*` methods: cylinder, tube, oblate,
+   torus and dumbbell hulls, the three hull colour regions, flat floors, spiral floors,
+   mirror paraboloid, the special mirror of the half tube shape, PV ring, radiator
+   planes, axis, co-rotation circle. The mask functions `mask_inside_hull` and
+   `mask_outside_cross_section`, `minZ` and `tubeX` move here unchanged.
+2. Apply the rules of 5.3: resolution argument, triangle index without NaN, split at
+   the co-rotation limit.
+3. `sketch.py` keeps its public interface. `show_habitat` asks `geometry.py` for the
+   parts at high resolution and draws each with `plot_surface` or `plot`. The saved
+   PDF figures must look the same as before.
+4. `webapi.geometry()` converts parts to flat typed arrays.
+5. `test_geometry.py`: for all seven shapes and all three ground modes, every part has
+   finite positions, valid indices, a bounding box that matches the shape's radii, and
+   the whole scene stays under the triangle budget. The existing `test_sketch.py` must
+   still pass.
+
+Acceptance: `python main.py --input Examples` shows the same sketches as before the
+refactor. Compare against the images in `docs/sketches/`.
+
+### Milestone 3: three.js viewer. Size M
+
+1. `build.py` also copies `geometry.py` into `docs/py/`. The worker loads numpy and
+   answers `geometry`. Buffers are transferred, not copied.
+2. `viewer.js`: scene, renderer with logarithmic depth buffer, one `BufferGeometry`
+   per part with computed normals. All co-rotating parts sit in one group so they can
+   spin together later.
+3. Light: one directional light from +z as the Sun, weak ambient light, a small
+   headlight on the camera so the night side is not black.
+4. Orbit mode with three.js `OrbitControls`. The z axis points up on screen. A "frame
+   habitat" button and automatic framing after each recompute, using `scene.boundingRadius`.
+5. View options: hull, flat floors or spiral floors, mapped to `plotHullGround`.
+   Toggles for mirrors, PV, radiator and helper lines. A scale bar in metres.
+6. Geometry is recomputed only when a parameter that affects it changes. The viewer
+   keeps the old mesh visible until the new one arrives.
+7. The viewer replaces the sketch image in the upper part of the view and result
+   pane, with the corner controls of 3.4. It resizes with the divider and the
+   expand button.
+
+Acceptance: all 29 predefined models render, and the 28 that have a stored sketch
+match it in shape and colour. Orbiting holds 60 frames per second on integrated graphics at
+default resolution.
+
+### Milestone 4: live size scan. Size S to M
+
+1. `webapi.scan_chunk` and the chunked `scan` request of 5.4.
+2. The "Size scan" tab of the workbench, with a run button, range and number of sizes, default 100 sizes over
+   the default range. Charts fill in as chunks arrive.
+3. The six charts of the results page, drawn by the shared `charts.js`, with the same
+   series groups and size-axis switch. In the tab they stack in one column. With the
+   tab expanded they sit two abreast.
+4. A marker on every chart at the size of the current single habitat.
+5. The list of limits from `scanLimits`, as on the results page.
+6. Optional comparison: keep the previous scan as faint lines to see what a
+   parameter change did.
+7. The `tab=scan` flag of 5.5, and the link "Try other parameters" in the size scan
+   section of the results page.
+
+Acceptance: with default parameters the scan charts match the results page. Changing a
+parameter during a scan restarts it within one chunk.
+
+### Milestone 5: flight core. Size S
+
+`flightcore.js`, pure functions, tested with `node --test`. Specification in section 7.
+
+1. State, integrator, thrust in the ship frame.
+2. Conversions between the inertial and the co-rotating frame.
+3. Derived readouts: range, range rate, speed, closest approach if coasting, time to
+   closest approach.
+4. Default initial conditions from scene size.
+
+Acceptance: tests for coasting in a straight line, constant-thrust motion against the
+closed-form solution, frame conversion round trips, and energy consistency at time
+warp 1 and 1000.
+
+### Milestone 6: flight overlay. Size L
+
+1. The overlay of 3.5: "Fly" in the viewer opens it, the canvas moves into it, the
+   camera is placed at the initial state, and closing restores the workbench.
+2. An initial-conditions panel inside the overlay: position and velocity as three
+   numbers each, a choice of inertial or co-rotating frame, and the named starts of
+   section 7.5. Changing them restarts the flight.
+3. `flight.js`: keyboard and mouse input, pointer lock for looking around, throttle,
+   time warp, pause, reset to initial state.
+4. Camera from ship position and orientation. Floating origin: the ship stays at the
+   render origin and the scene moves, so large coordinates do not jitter.
+5. The co-rotating group spins at the model's `rotationRate`. A toggle freezes it.
+6. Make rotation visible. Axisymmetric shapes look the same at every angle, so the
+   hull gets a coarse panel-line overlay and the mirror radial seams.
+7. Star background from a fixed random seed and a Sun disc of the right angular size
+   for `solarDistance`.
+8. `hud.js`: readouts and markers of section 7.6.
+9. An on-screen key reference, and on-screen controls for touch devices.
+10. Flight keys are bound only while the overlay is open. Initial conditions and the
+    open-in-flight flag are added to the URL state.
+
+Acceptance: opening and closing the overlay leaves parameters, results and orbit
+camera unchanged. Starting from the default approach, one can fly to the habitat, stop
+relative to its centre, match the rotation of the rim, and read off range and speeds
+throughout. No visible jitter or depth flicker from 10 bounding radii down to 1 m
+from the hull, for the 1-person proposal and for the XL cylinder.
+
+### Milestone 7: flight polish. Size M, optional parts
+
+1. Distance to the nearest surface with three-mesh-bvh, shown in the HUD.
+2. Contact: within a small margin of a surface the ship takes on the local surface
+   velocity and the HUD reports contact. No damage model.
+3. Assist functions, each a toggle: cancel velocity relative to the centre, cancel
+   rotation-frame velocity, hold position in the co-rotating frame.
+4. Interior flight: with floors shown and the hull hidden or transparent, fly inside.
+   The HUD shows the local centrifugal gravity at the ship's radius.
+5. Shadows of the habitat on mirrors and radiator.
+6. A short guided approach as an optional overlay: three steps with target values.
+
+### Milestone 8: integration and release. Size S
+
+1. "Open in playground" on every example, shape and proposal card of the results
+   page, if not already added with milestone 1. The start page's Playground entry
+   mentions the flight mode once milestone 6 is done.
+2. README section: how to run the site locally, how to rebuild, how to publish.
+3. A check that `docs/py/` equals the model files, run in the tests, so a forgotten
+   rebuild is caught.
+4. Browser check on current Chrome, Firefox and Safari, and on one phone.
+5. Optional: copy the pinned libraries into `docs/vendor/` so the site works offline.
+6. Republish the read-only artifact from `results.html`, with links to the hosted
+   start page and playground.
+
+## 7. Flight mode specification
+
+### 7.1 Frames and units
+
+- All quantities in SI units: metres, seconds, metres per second.
+- Inertial frame I: origin on the rotation axis at the habitat's centre, z towards the
+  Sun, not rotating. The ship's state is stored in this frame. It is the frame of the
+  sketch coordinates at time zero.
+- Co-rotating frame R: rotates with the hull about z at angular rate
+  omega = sqrt(maxGravity / rotationalRadius), which `structure.py` provides as
+  `rotationRate`. At time t the hull angle is omega times t.
+- Conversions: position is rotated by the hull angle. Velocity in R equals velocity
+  in I minus omega cross r.
+
+### 7.2 State
+
+```
+position      r   [m]      float64, frame I
+velocity      v   [m/s]    float64, frame I
+orientation   q            unit quaternion, ship body to frame I
+throttle      a   [m/s2]   magnitude of commanded acceleration
+thrust        u            unit vector or zero, ship body frame
+time          t   [s]
+warp          w            simulated seconds per real second
+```
+
+### 7.3 Integration
+
+Thrust is constant in the inertial frame during one step, so position and velocity
+are advanced exactly:
+
+```
+v_new = v + a_I * dt
+r_new = r + v * dt + 0.5 * a_I * dt^2
+```
+
+The step is the frame time multiplied by the warp factor. Orientation changes only
+between steps. While the pilot is turning or thrusting, a step is capped at 1/60 s of
+simulated time times the warp, split into sub-steps of at most 0.1 s. While coasting
+there is no cap, since the result is exact.
+
+### 7.4 Controls
+
+| Input | Action |
+|---|---|
+| Mouse, after clicking into the view | Turn the ship: yaw and pitch |
+| Q, E | Roll |
+| W, S | Thrust forward, backward |
+| A, D | Thrust left, right |
+| R, F | Thrust up, down |
+| Mouse wheel, or 1 to 9 | Throttle level, in steps of a factor of about 3 |
+| Hold Alt | Free look: turn the view without turning the ship |
+| X | Assist: brake relative to the habitat centre, milestone 7 |
+| Comma, period | Time warp down, up: 1, 3, 10, 30, 100, 300, 1000 |
+| Space | Pause |
+| Backspace | Return to the initial state |
+| Esc | Release the mouse. Pressed again: close the flight overlay |
+
+Warp drops to 1 automatically when the ship comes within one bounding radius, or
+when the time to closest approach falls under 10 real seconds.
+
+Throttle levels scale with the scene. The default level stops the default approach
+speed in about 20 seconds. The HUD shows the level in m/s2 and in g, and marks
+values above 3 g as beyond crew comfort.
+
+### 7.5 Initial conditions
+
+Free input: position x, y, z and velocity vx, vy, vz, in the chosen frame.
+
+Named starts, with D as the bounding radius of the whole scene including mirrors and
+radiator:
+
+| Name | Position | Velocity |
+|---|---|---|
+| Sunward approach, default | on the axis, 6 D towards the Sun | towards the centre, arriving in 60 s |
+| Shadow-side approach | on the axis, 6 D away from the Sun | towards the centre, arriving in 60 s |
+| In the rotation plane | 6 D out along x | towards the centre, arriving in 60 s |
+| Parked at the hub | on the axis, just outside the hull | zero |
+| Riding the rim | 1.2 rotational radii out along x | co-rotating with the hull |
+| Far view | 30 D out, 30 degrees above the plane | zero |
+
+### 7.6 HUD
+
+Readouts, in metres, m/s and seconds with automatic unit prefixes:
+
+- Range to the centre and range rate.
+- Speed in the inertial frame and in the co-rotating frame.
+- Commanded acceleration in m/s2 and g, and which thrusters are firing.
+- Mission time and warp factor.
+- If coasting: distance and time of closest approach to the centre.
+- Habitat data from the model: rotation rate in rpm, rim speed, rotational radius.
+- From milestone 7: distance to the nearest surface, local centrifugal gravity inside.
+
+Markers drawn in the view:
+
+- A velocity marker where the ship is heading relative to the habitat, and its opposite.
+- A marker on the habitat centre with range, also when it is off screen.
+- The rotation axis and the co-rotation circle, as optional helper lines.
+
+### 7.7 Scale
+
+The models span rotational radii from about ten metres to several thousand
+kilometres, and mirrors can be much larger than the hull. Four measures cover this:
+
+1. Logarithmic depth buffer in the renderer.
+2. Floating origin, as in milestone 6.
+3. Near and far clip distances set each frame from the range to the scene.
+4. All defaults, throttle levels and warp limits derived from the bounding radius,
+   never fixed numbers.
+
+## 8. Testing
+
+| Layer | How |
+|---|---|
+| Model fixes | Extended unit tests in the existing `test_*.py` style |
+| `webapi.py` | `test_webapi.py`: presets equal the normal path, errors are returned, not raised |
+| `geometry.py` | `test_geometry.py`: seven shapes times three ground modes, finite and within budget |
+| Sketch refactor | Existing `test_sketch.py`, plus a visual comparison with `docs/sketches/` |
+| Flight physics | `node --test docs/js/test/` on `flightcore.js`, no dependencies |
+| Pages | Manual checklist per milestone: every link of the start page and header works, every preset opens from the picker and from the results page, an invalid input shows a message, URL links restore state, the flight overlay opens and closes cleanly |
+| Layout | The workbench at 1920, 1280 and 400 px width, in light and dark theme |
+| Performance | Record Pyodide start time, compute time, scan time and frame rate at the end of milestones 1, 3, 4 and 6 |
+
+Local preview uses the existing `.claude/launch.json` entry, or:
+
+```bash
+python -m http.server 8765 --directory docs
+```
+
+Opening `playground.html` directly from disk does not work, because browsers refuse
+to start a worker from a `file://` address.
+
+## 9. Risks
+
+| Risk | Effect | Mitigation |
+|---|---|---|
+| Pyodide is slower than expected | Scan takes too long | Measured in milestone 1. Fewer sizes, smaller chunks, cached results per parameter set |
+| First load of 12 MB | Slow start on mobile connections | Show results-page data at once, load Pyodide in the background, load numpy only when the viewer opens |
+| Low-resolution masks give ragged cut edges | Visible steps where mirrors meet the hull | Higher resolution for masked parts only. If still poor, clip those parts in the shader with the same analytic test |
+| Parameter combinations the model never saw | Exceptions or nonsense values | Constraints table, error objects from `compute`, values above 1e100 already filtered to null |
+| Sketch refactor changes the paper figures | Figures differ from the published ones | Milestone 2 acceptance compares against the stored sketches before anything else builds on it |
+| Pointer lock unavailable | No mouse look in some embedded contexts | Arrow keys turn the ship as a fallback |
+| The workbench does not fit small screens | Form and view cannot be seen together | One-column layout with the form in a drawer, as in 3.4. Flight on phones is best effort |
+| The shortened results page drops something a reader of the papers looks for | A figure or value from the papers is no longer on the site | 3.3 keeps every chart, card and table of results. Only explanation, the full input list and the commands move, each to a named place |
+| Six charts in a narrow tab | Charts too small to read | The tab expands to the whole pane |
+| Copies in `docs/py/` go stale | Playground computes with old code | Sync test in milestone 8, and the build writes a hash that the page shows in its footer |
+
+## 10. Order and dependencies
+
+```mermaid
+flowchart LR
+  M0[0 Fixes, site structure, start page] --> M1[1 Model in browser, workbench]
+  M0 --> M2[2 Geometry export]
+  M1 --> M3[3 Viewer]
+  M2 --> M3
+  M1 --> M4[4 Live scan]
+  M5[5 Flight core] --> M6[6 Flight overlay]
+  M3 --> M6
+  M6 --> M7[7 Flight polish]
+  M4 --> M8[8 Release]
+  M6 --> M8
+```
+
+Milestones 1 and 2 are independent of each other, as are 4 and 5.
+
+Three releases follow from this order:
+
+1. After milestone 0: start page and results page.
+2. After milestone 4: the playground with workbench, model picker, results, size scan
+   and orbit view.
+3. After milestone 6: the flight overlay.
