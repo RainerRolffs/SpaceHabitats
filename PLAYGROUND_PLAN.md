@@ -76,7 +76,7 @@ Open, with the default this plan assumes. Each can be changed before its milesto
 | D6 | Can the playground live inside the Claude artifact | No. The artifact stays the read-only results page and links to the hosted site. Its security policy blocks the runtime downloads Pyodide needs |
 | D7 | Where the start page opens the papers | Two links per paper: the published version at NSS or ResearchGate, and the PDF in the repository's `papers/` folder on GitHub. No copies in `docs/` |
 | D8 | Picture on the start page | One of the existing sketch images at first. After milestone 3 it can become a slowly turning live habitat |
-| D9 | Where the two model chains of today's page go, from sunlight to radiator and from radius to structure | To the start page, as one compact block "How the model works" below the destinations |
+| D9 | Where the two model chains of today's page go, from sunlight to radiator and from radius to structure | To the start page, as the block "How the model works" below the destinations. Built as two figures with explanation instead of chains, see 3.2 |
 | D10 | Which parameters count as key assumptions on the results page | The fourteen listed in 3.3. The list is short and easy to change |
 
 Verified library versions on 2026-11-12:
@@ -142,9 +142,10 @@ Content, top to bottom:
    The three papers are "A Physical Model of the Energy Flow in Space Habitats",
    "Rotation of Space Habitats" and "Spreading Life to Space Habitats", with the
    addresses already listed in `README.txt`.
-4. **How the model works.** The two chains of today's page in compact form: the
-   energy path from sunlight to radiator, and the rotation path from radius to
-   structure. See D9.
+4. **How the model works.** Two parts, each a figure with a short explanation and
+   no parameter values: an energy flow diagram from sunlight to deep space, and for
+   rotation a cross-section with floors, hoops and cables next to a chart of
+   self-weight. They replace the two chains of the old page. See D9.
 5. **Footer.** Author, date of the last build, a line on how the pages relate.
 
 Rules:

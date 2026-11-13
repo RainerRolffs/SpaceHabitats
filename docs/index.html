@@ -101,36 +101,209 @@
 <section class="block" id="model">
   <div class="section-head">
     <div class="eyebrow">How the model works</div>
-    <h2>Every watt that enters must leave again</h2>
-    <p>The model follows the habitat power from the Sun to deep space and sizes each component along the way. Rotation sets
-      the gravity on each floor and the structural mass needed to hold everything at its radius.</p>
+    <h2>Two balances: energy and forces</h2>
+    <p>The model sizes a habitat from two requirements. All power that enters has to leave again as heat, and
+      everything that rotates has to be held against the gravity the rotation creates. For a given population it
+      computes the areas, masses and volumes of every component this takes.</p>
   </div>
-  <p class="chain-title">Energy: from sunlight to radiator</p>
-  <div class="chain-wrap">
-    <ol class="chain" aria-label="Energy path">
-      <li><div class="stage sun"><b>Sunlight</b><span>1360 W/m² at 1 AU, reduced by distance and shading</span></div><div class="link"></div></li>
-      <li><div class="stage"><b>Primary mirrors</b><span>reflectivity 0.5, concentration ×400, co-rotating where the structure allows</span></div><div class="link"></div></li>
-      <li><div class="stage"><b>Windows</b><span>reflect 30 %, absorb 5 %, cooled above 500 K</span></div><div class="link"></div></li>
-      <li><div class="stage"><b>Light channels</b><span>inner mirrors of reflectivity 0.99 spread light to 500 W/m²</span></div><div class="link"></div></li>
-      <li><div class="stage hab"><b>Habitat</b><span>light and electricity (25 %, from PV at 20 % efficiency) both end as heat at 12 to 27 °C</span></div><div class="link"></div></li>
-      <li><div class="stage"><b>Hull</b><span>conducts and radiates part of the heat directly; the rest needs active cooling</span></div><div class="link"></div></li>
-      <li><div class="stage"><b>Heat absorption</b><span>coolant pipes inside the habitat, 20 K temperature rise, 1 % of power for pumping</span></div><div class="link"></div></li>
-      <li><div class="stage"><b>Connection</b><span>pipes through the hull to the radiator, along the habitat and the radiator</span></div><div class="link"></div></li>
-      <li><div class="stage"><b>Radiator</b><span>emissivity 0.9 against a 3 K sky, limited to twice the rotational radius</span></div></li>
-    </ol>
+
+  <h3 class="sub">Energy: every watt that enters must leave again</h3>
+  <figure class="diagram flow">
+    <div class="diagram-scroll">
+    <svg viewBox="0 0 960 432" role="img" aria-label="Energy flow diagram: sunlight is collected by mirrors and photovoltaics, enters the habitat as light and electricity, turns into heat, and leaves through the hull and through coolant and radiators.">
+      <defs><linearGradient id="fadeLoss" x1="0" x2="1" y1="0" y2="0"><stop offset="0" class="s-loss" stop-opacity="1"/><stop offset="1" class="s-loss" stop-opacity="0"/></linearGradient><linearGradient id="lightToHeat" x1="0" x2="1" y1="0" y2="0"><stop offset="0" class="s-light"/><stop offset="1" class="s-heat"/></linearGradient><linearGradient id="elecToHeat" x1="0" x2="1" y1="0" y2="0"><stop offset="0" class="s-elec"/><stop offset="1" class="s-heat"/></linearGradient><linearGradient id="lightToElec" x1="0" x2="1" y1="0" y2="0"><stop offset="0" class="s-light"/><stop offset="1" class="s-elec"/></linearGradient></defs>
+      <path class="band f-light" d="M24,58 C97,58 97,48 170,48 L170,252.8 C97,252.8 97,262.8 24,262.8 Z"/>
+      <path class="band f-light" d="M24,262.8 C97,262.8 97,292 170,292 L170,404.6 C97,404.6 97,375.4 24,375.4 Z"/>
+      <rect class="band" x="180" y="48" width="150" height="102.4" fill="url(#fadeLoss)"/>
+      <rect class="band" x="340" y="150.4" width="120" height="32" fill="url(#fadeLoss)"/>
+      <rect class="band" x="180" y="315" width="150" height="89.6" fill="url(#fadeLoss)"/>
+      <rect class="band f-light" x="180" y="150.4" width="150" height="102.4"/>
+      <rect class="band f-light" x="340" y="182.4" width="220" height="70.4"/>
+      <path class="band f-elec" d="M180,292 C370,292 370,252.8 560,252.8 L560,272.8 C370,272.8 370,312 180,312 Z"/>
+      <path class="band f-elec" d="M180,312 C240,312 240,330 300,330 L300,333 C240,333 240,315 180,315 Z"/>
+      <rect class="band f-elec" x="300" y="330" width="400" height="3"/>
+      <path class="band f-elec" d="M700,330 C745,330 745,285.6 790,285.6 L790,288.6 C745,288.6 745,333 700,333 Z"/>
+      <rect class="band" x="560" y="182.4" width="80" height="70.4" fill="url(#lightToHeat)"/>
+      <rect class="band" x="560" y="252.8" width="80" height="20" fill="url(#elecToHeat)"/>
+      <rect class="habitat" x="560" y="148.4" width="80" height="158.4" rx="6"/>
+      <path class="band f-heat" d="M640,182.4 C715,182.4 715,122 790,122 L790,130.8 C715,130.8 715,191.2 640,191.2 Z"/>
+      <rect class="band f-heat" x="790" y="122" width="146" height="8.8"/>
+      <path class="band f-heat" d="M640,191.2 C715,191.2 715,204 790,204 L790,285.6 C715,285.6 715,272.8 640,272.8 Z"/>
+      <rect class="band f-heat" x="800" y="204" width="136" height="84.6"/>
+      <rect class="node" x="14" y="58" width="10" height="317.4" rx="2"/>
+      <rect class="node" x="170" y="48" width="10" height="204.8" rx="2"/>
+      <rect class="node" x="170" y="292" width="10" height="112.6" rx="2"/>
+      <rect class="node" x="330" y="150.4" width="10" height="102.4" rx="2"/>
+      <rect class="node" x="790" y="204" width="10" height="84.6" rx="2"/>
+      <rect class="node" x="936" y="114" width="10" height="182.6" rx="2"/>
+      <text x="14" y="46" class="node">Sunlight</text>
+      <text x="170" y="36" class="node">Mirrors</text>
+      <text x="344" y="140.4" class="node">Windows</text>
+      <text x="170" y="424.6" class="node">Photovoltaics</text>
+      <text x="600" y="168.4" class="node" text-anchor="middle">Habitat</text>
+      <text x="804" y="194" class="node">Radiator</text>
+      <text x="946" y="104" class="node" text-anchor="end">Deep space</text>
+      <text x="194" y="104.2" class="minor">lost at the mirrors</text>
+      <text x="354" y="171.4" class="minor">reflected by the windows</text>
+      <text x="194" y="364.8" class="minor">not converted</text>
+      <text x="445" y="222.6" text-anchor="middle">light</text>
+      <text x="300" y="297.7" text-anchor="middle">electricity</text>
+      <text x="500" y="349" class="minor" text-anchor="middle">electricity for the coolant pumps</text>
+      <text x="600" y="293.8" class="minor" text-anchor="middle">ends as heat</text>
+      <text x="778" y="114" class="minor" text-anchor="end">heat through the hull</text>
+      <text x="715" y="243.4" text-anchor="middle">heat in the coolant</text>
+      <text x="868" y="251.3" text-anchor="middle">radiated</text>
+    </svg>
+    </div>
+    <figcaption>The energy flow through a habitat of a hundred people, with band widths to scale. More than two
+      thirds of the collected sunlight is lost at mirrors, windows and solar panels. What enters as light and
+      electricity leaves as heat, here mostly by coolant and radiator. In larger habitats the share of the hull
+      shrinks further; in the smallest, the hull can carry off all the heat of the interior.</figcaption>
+  </figure>
+  <div class="explain">
+    <div>
+      <h4>Collecting</h4>
+      <p>Mirrors facing the Sun concentrate sunlight through windows in the hull, and light channels spread it
+        inside. Photovoltaic panels around the mirrors supply the electricity. Mirrors, windows and panels each
+        pass on only part of what they receive, so the collecting area is several times what the power of the
+        habitat alone would suggest.</p>
+    </div>
+    <div>
+      <h4>Using</h4>
+      <p>Inside, light grows plants and lights rooms, and electricity runs everything else. Either way, each watt
+        ends as heat at room temperature. A habitat in space can only get rid of it by radiating it away.</p>
+    </div>
+    <div>
+      <h4>Removing the heat</h4>
+      <p>Part of the heat conducts through the hull and radiates from its surface. That is enough for a small
+        habitat. But the surface grows more slowly than the volume, so larger habitats need active cooling: a
+        coolant absorbs the heat inside, flows through the hull and gives it off in radiators that face cold
+        space. The pumps need electricity, which also ends as heat in the radiators.</p>
+    </div>
+    <div>
+      <h4>What limits it</h4>
+      <p>Light channels and coolant pipes take up room inside, and their paths get longer as the habitat grows.
+        The model reports the size at which they would need more of the volume, or more pumping power, than it is
+        allowed to give them.</p>
+    </div>
   </div>
-  <p class="chain-title">Rotation: from radius to structure</p>
-  <div class="chain-wrap">
-    <ol class="chain" aria-label="Rotation path">
-      <li><div class="stage hab"><b>Rotational radius</b><span>set by volume and shape; 1 g at the outermost floor</span></div><div class="link"></div></li>
-      <li><div class="stage"><b>Floors</b><span>stacked inward, 5 m plus 5 m scaled by the inverse gravity, until the axis</span></div><div class="link"></div></li>
-      <li><div class="stage"><b>Gravity distribution</b><span>ground area, floor volume and hull area per gravity level</span></div><div class="link"></div></li>
-      <li><div class="stage"><b>Co-rotational radius</b><span>√(σ/ρ · R / g): beyond it, a material of 10⁵ Nm/kg cannot hold its own weight</span></div><div class="link"></div></li>
-      <li><div class="stage"><b>Structure</b><span>cables, bridges and rings for air pressure, interior, hull, radiator, mirrors and PV</span></div></li>
-    </ol>
+
+  <h3 class="sub">Rotation: gravity has to be held</h3>
+  <div class="fig-grid diagram-pair">
+    <figure class="diagram">
+      <svg viewBox="0 0 480 494" role="img" aria-label="Cross-section of a rotating habitat seen along its axis: floors get taller towards the axis, gravity grows outward, and the load is held either by hoops in ground and hull or by tapered cables to the axis with bridges between them.">
+      <circle class="crit" cx="240" cy="256" r="210"/>
+      <circle class="hull" cx="240" cy="256" r="165"/>
+      <path class="hoop" d="M240,416 A160,160 0 0 1 240,96"/>
+      <path class="hoop" d="M240,396 A140,140 0 0 1 240,116"/>
+      <path class="hoop" d="M240,374.6 A118.6,118.6 0 0 1 240,137.4"/>
+      <path class="hoop" d="M240,351.1 A95.1,95.1 0 0 1 240,160.9"/>
+      <path class="hoop" d="M240,324.2 A68.2,68.2 0 0 1 240,187.8"/>
+      <path class="hoop" d="M240,290.8 A34.8,34.8 0 0 1 240,221.2"/>
+      <path class="hoop thin" d="M99,307.3 A150,150 0 0 1 99,204.7"/>
+      <polygon class="hoopfill" points="99,307.3 93.9,301.7 99.4,299.7"/>
+      <polygon class="hoopfill" points="99,204.7 99.4,212.3 93.9,210.3"/>
+      <polygon class="cablefill" points="243.8,251.8 282,101.6 280.8,101.3 238.8,250.5"/>
+      <polygon class="cablefill" points="245.2,253.8 343.3,133.8 342.4,133 241.2,250.5"/>
+      <polygon class="cablefill" points="245.6,256.2 385.3,188.9 384.8,187.8 243.4,251.5"/>
+      <polygon class="cablefill" points="245,258.6 400,256.6 400,255.4 245,253.4"/>
+      <polygon class="cablefill" points="243.4,260.5 384.8,324.2 385.3,323.1 245.6,255.8"/>
+      <polygon class="cablefill" points="241.2,261.5 342.4,379 343.3,378.2 245.2,258.2"/>
+      <polygon class="cablefill" points="238.8,261.5 280.8,410.7 282,410.4 243.8,260.2"/>
+      <polyline class="bridge" points="240,96 281.4,101.5 342.8,133.4 385,188.4 400,256 385,323.6 342.8,378.6 281.4,410.5 240,416"/>
+      <polyline class="bridge" points="240,116 276.2,120.8 330,148.8 366.9,196.8 380,256 366.9,315.2 330,363.2 276.2,391.2 240,396"/>
+      <polyline class="bridge" points="240,137.4 270.7,141.5 316.2,165.2 347.5,205.9 358.6,256 347.5,306.1 316.2,346.8 270.7,370.5 240,374.6"/>
+      <polyline class="bridge" points="240,160.9 264.6,164.2 301.1,183.2 326.2,215.8 335.1,256 326.2,296.2 301.1,328.8 264.6,347.8 240,351.1"/>
+      <polyline class="bridge" points="240,187.8 257.7,190.1 283.9,203.7 301.9,227.2 308.2,256 301.9,284.8 283.9,308.3 257.7,321.9 240,324.2"/>
+      <polyline class="bridge" points="240,221.2 249,222.4 262.4,229.3 271.5,241.3 274.8,256 271.5,270.7 262.4,282.7 249,289.6 240,290.8"/>
+      <line class="grav" x1="240" y1="395.8" x2="240" y2="411"/>
+      <polygon class="ink" points="240,415 237.3,408.5 242.7,408.5"/>
+      <line class="grav" x1="240" y1="378.2" x2="240" y2="391"/>
+      <polygon class="ink" points="240,395 237.3,388.5 242.7,388.5"/>
+      <line class="grav" x1="240" y1="359.3" x2="240" y2="369.6"/>
+      <polygon class="ink" points="240,373.6 237.3,367.1 242.7,367.1"/>
+      <line class="grav" x1="240" y1="338.7" x2="240" y2="346.1"/>
+      <polygon class="ink" points="240,350.1 237.3,343.6 242.7,343.6"/>
+      <line class="grav" x1="240" y1="315.1" x2="240" y2="319.2"/>
+      <polygon class="ink" points="240,323.2 237.3,316.7 242.7,316.7"/>
+      <line class="grav" x1="240" y1="285.6" x2="240" y2="285.8"/>
+      <polygon class="ink" points="240,289.8 238,285 242,285"/>
+      <circle class="ink" cx="240" cy="256" r="3.2"/>
+      <path class="rot" d="M234.2,240 A17,17 0 0 0 234.2,272"/>
+      <polygon class="ink" points="234.2,272 227.4,273.8 228.1,268.4"/>
+      <line class="hoop" x1="8" y1="18" x2="30" y2="18"/>
+      <text x="36" y="23" class="node">Hoops</text>
+      <line class="bridge" x1="450" y1="18" x2="472" y2="18"/>
+      <text x="444" y="23" class="node" text-anchor="end">Cables and bridges</text>
+      <text x="240" y="447" class="minor" text-anchor="middle">gravity grows outward</text>
+      <text x="472" y="486" class="minor critlabel" text-anchor="end">critical co-rotational radius</text>
+    </svg>
+      <figcaption>A habitat seen along its rotation axis. Floors are stacked inward from the hull and get taller
+        where gravity is lower. On the left, ground and hull hold their load as hoops. On the right, the load hangs
+        on cables that run to the axis and are thickest there, with bridges between them.</figcaption>
+    </figure>
+    <figure class="diagram">
+      <svg viewBox="0 0 480 486" role="img" aria-label="Chart of the structural mass needed per mass held, against the distance from the axis. A hoop needs ever more mass and cannot reach the critical co-rotational radius. A tapered cable can, at steeply growing mass. Both lie above the mass that the load alone would need.">
+      <line class="grid" x1="62" y1="412" x2="456" y2="412"/>
+      <text x="53" y="416.5" class="minor" text-anchor="end">0</text>
+      <line class="grid" x1="62" y1="232" x2="456" y2="232"/>
+      <text x="53" y="236.5" class="minor" text-anchor="end">1</text>
+      <line class="grid" x1="62" y1="52" x2="456" y2="52"/>
+      <text x="53" y="56.5" class="minor" text-anchor="end">2</text>
+      <line class="grid" x1="62" y1="52" x2="62" y2="412"/>
+      <text x="62" y="431" class="minor" text-anchor="middle">0</text>
+      <line class="grid" x1="193.3" y1="52" x2="193.3" y2="412"/>
+      <text x="193.3" y="431" class="minor" text-anchor="middle">0.5</text>
+      <line class="grid" x1="324.7" y1="52" x2="324.7" y2="412"/>
+      <text x="324.7" y="431" class="minor" text-anchor="middle">1</text>
+      <line class="grid" x1="456" y1="52" x2="456" y2="412"/>
+      <text x="456" y="431" class="minor" text-anchor="middle">1.5</text>
+      <line class="critline" x1="324.7" y1="52" x2="324.7" y2="412"/>
+      <path class="noself" d="M62,412 L67.3,411.9 L72.5,411.7 L77.8,411.4 L83,410.8 L88.3,410.2 L93.5,409.4 L98.8,408.5 L104,407.4 L109.3,406.2 L114.5,404.8 L119.8,403.3 L125,401.6 L130.3,399.8 L135.5,397.9 L140.8,395.8 L146.1,393.6 L151.3,391.2 L156.6,388.7 L161.8,386 L167.1,383.2 L172.3,380.2 L177.6,377.2 L182.8,373.9 L188.1,370.5 L193.3,367 L198.6,363.3 L203.8,359.5 L209.1,355.6 L214.3,351.4 L219.6,347.2 L224.9,342.8 L230.1,338.3 L235.4,333.6 L240.6,328.8 L245.9,323.8 L251.1,318.7 L256.4,313.4 L261.6,308 L266.9,302.5 L272.1,296.8 L277.4,291 L282.6,285 L287.9,278.9 L293.1,272.6 L298.4,266.2 L303.7,259.6 L308.9,253 L314.2,246.1 L319.4,239.1 L324.7,232 L329.9,224.7 L335.2,217.3 L340.4,209.8 L345.7,202 L350.9,194.2 L356.2,186.2 L361.4,178.1 L366.7,169.8 L371.9,161.4 L377.2,152.8 L382.5,144.1 L387.7,135.2 L393,126.2 L398.2,117.1 L403.5,107.8 L408.7,98.4 L414,88.8 L419.2,79.1 L424.5,69.2 L429.7,59.2 L433.5,52"/>
+      <path class="cable" d="M62,412 L67.3,411.9 L72.5,411.7 L77.8,411.4 L83,410.8 L88.3,410.2 L93.5,409.4 L98.8,408.4 L104,407.4 L109.3,406.1 L114.5,404.7 L119.8,403.1 L125,401.4 L130.3,399.6 L135.5,397.5 L140.8,395.3 L146.1,392.9 L151.3,390.4 L156.6,387.6 L161.8,384.7 L167.1,381.6 L172.3,378.3 L177.6,374.8 L182.8,371.1 L188.1,367.2 L193.3,363.1 L198.6,358.7 L203.8,354.1 L209.1,349.3 L214.3,344.2 L219.6,338.8 L224.9,333.2 L230.1,327.3 L235.4,321.2 L240.6,314.7 L245.9,307.9 L251.1,300.8 L256.4,293.3 L261.6,285.5 L266.9,277.3 L272.1,268.8 L277.4,259.8 L282.6,250.4 L287.9,240.6 L293.1,230.4 L298.4,219.6 L303.7,208.4 L308.9,196.7 L314.2,184.4 L319.4,171.5 L324.7,158.1 L329.9,144 L335.2,129.3 L340.4,113.9 L345.7,97.7 L350.9,80.9 L356.2,63.2 L359.4,52"/>
+      <path class="hoop" d="M62,412 L67.3,411.9 L72.5,411.7 L77.8,411.3 L83,410.8 L88.3,410.2 L93.5,409.4 L98.8,408.4 L104,407.3 L109.3,406 L114.5,404.5 L119.8,402.8 L125,401 L130.3,398.9 L135.5,396.7 L140.8,394.2 L146.1,391.5 L151.3,388.5 L156.6,385.2 L161.8,381.6 L167.1,377.7 L172.3,373.4 L177.6,368.8 L182.8,363.7 L188.1,358.1 L193.3,352 L198.6,345.3 L203.8,337.9 L209.1,329.8 L214.3,320.8 L219.6,310.7 L224.9,299.6 L230.1,287.1 L235.4,273.1 L240.6,257.2 L245.9,239.1 L251.1,218.2 L256.4,194.1 L261.6,165.9 L266.9,132.3 L272.1,92 L276.5,52"/>
+      <text x="276.5" y="42" class="node hooplabel" text-anchor="middle">hoop</text>
+      <text x="359.4" y="42" class="node cablelabel" text-anchor="middle">cable</text>
+      <text x="474" y="42" class="node" text-anchor="end">load alone</text>
+      <text x="332.7" y="402" class="minor critlabel">critical co-rotational radius</text>
+      <text x="259" y="464" class="minor" text-anchor="middle">distance from the axis, in critical co-rotational radii</text>
+      <text x="20" y="232" class="minor" text-anchor="middle" transform="rotate(-90 20 232)">structural mass per mass held</text>
+    </svg>
+      <figcaption>How much structure it takes to hold a mass. The dotted curve counts the load alone. Whatever lies
+        above it is the weight of the support itself. A hoop cannot reach the critical co-rotational radius. A
+        tapered cable can, but its mass grows steeply.</figcaption>
+    </figure>
   </div>
-  <p class="chain-note prose small muted">The values in these chains are the defaults. Each is an input parameter;
-    the <a href="results.html#assumptions">results page</a> lists the key assumptions and all parameters.</p>
+  <div class="explain">
+    <div>
+      <h4>Gravity and floors</h4>
+      <p>The habitat spins about the axis that points to the Sun. Gravity grows in proportion to the distance from
+        that axis, with full gravity on the outermost floor. For every floor the model computes ground area, volume
+        and hull area, which gives the distribution of gravity over the habitat.</p>
+    </div>
+    <div>
+      <h4>Holding the load</h4>
+      <p>Interior, hull, radiator, mirrors and panels all pull outward. A load can hang on cables to the axis, with
+        bridges that carry the ground between the cables. Or ground and hull carry it themselves as hoops, which
+        works only for shapes that close a ring: cylinder, spheroid and torus. For each floor the model takes
+        whichever needs less material. The structure also contains the air pressure.</p>
+    </div>
+    <div>
+      <h4>Self-weight</h4>
+      <p>Structure has weight too and must hold itself. A hoop carries itself all the way round. At the critical
+        co-rotational radius all its strength goes into its own weight and nothing is left for a load. A cable can
+        taper, which lets it reach further. The critical radius grows only with the square root of the size of the
+        habitat, so large habitats come close to it.</p>
+    </div>
+    <div>
+      <h4>What follows</h4>
+      <p>Mirrors and panels can rotate with the habitat only inside the critical radius. Beyond it they have to
+        stand still. The radiator hangs on cables and is limited in the same way. In very large habitats the
+        structure outweighs what it holds.</p>
+    </div>
+  </div>
+  <p class="chain-note prose small muted">Every step here depends on input parameters. The
+    <a href="results.html#assumptions">results page</a> lists the key assumptions and all parameters.</p>
 </section>
 
 </main>

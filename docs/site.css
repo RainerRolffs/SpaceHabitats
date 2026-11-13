@@ -22,6 +22,16 @@
   --font-body: "Source Serif 4", Georgia, "Times New Roman", serif;
   --font-mono: "IBM Plex Mono", Consolas, "Courier New", monospace;
   --header-h: 53px;
+  /* diagrams: light, electricity, heat, unused; habitat, hoop, cable, critical radius */
+  --flow-opacity: .62;
+  --flow-light: #dba400;
+  --flow-elec: #2a78d6;
+  --flow-heat: #d9512c;
+  --flow-loss: #8a94a3;
+  --dia-hab: #2e8b2e;
+  --dia-hoop: #2a78d6;
+  --dia-cable: #e0602c;
+  --dia-crit: #d62020;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
@@ -41,6 +51,15 @@
     --warn: #f0a35a;
     --plate: #f4f5f7;
     --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 8px 24px -12px rgba(0, 0, 0, .6);
+    --flow-opacity: .8;
+    --flow-light: #e3b53a;
+    --flow-elec: #4b93ea;
+    --flow-heat: #ea7350;
+    --flow-loss: #7f8a99;
+    --dia-hab: #4fae54;
+    --dia-hoop: #4b93ea;
+    --dia-cable: #f08a5a;
+    --dia-crit: #f06a6a;
   }
 }
 :root[data-theme="dark"] {
@@ -60,6 +79,15 @@
   --warn: #f0a35a;
   --plate: #f4f5f7;
   --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 8px 24px -12px rgba(0, 0, 0, .6);
+  --flow-opacity: .8;
+  --flow-light: #e3b53a;
+  --flow-elec: #4b93ea;
+  --flow-heat: #ea7350;
+  --flow-loss: #7f8a99;
+  --dia-hab: #4fae54;
+  --dia-hoop: #4b93ea;
+  --dia-cable: #f08a5a;
+  --dia-crit: #f06a6a;
 }
 :root.has-page-links { --header-h: 92px; }
 
@@ -157,23 +185,48 @@ section.block:first-of-type { border-top: 0; }
 .papers b { font-size: .93rem; font-weight: 600; line-height: 1.3; }
 .papers .links { display: flex; flex-wrap: wrap; gap: 2px 16px; font-size: .84rem; }
 
-/* ---------- model chains ---------- */
-.chain-wrap { overflow-x: auto; padding-bottom: 8px; }
-.chain { display: flex; align-items: stretch; min-width: max-content; gap: 0; margin: 0; padding: 0; list-style: none; }
-.chain li { display: flex; align-items: stretch; }
-.stage {
-  width: 168px; padding: 12px 14px; background: var(--surface); border: 1px solid var(--line);
-  display: grid; align-content: start; gap: 4px; font-family: var(--font-ui);
-}
-.stage b { font-size: .92rem; font-weight: 600; }
-.stage span { font-size: .78rem; color: var(--ink-2); line-height: 1.35; }
-.stage.sun { border-color: var(--accent); background: var(--accent-soft); }
-.stage.hab { border-color: var(--line-strong); }
-.link { width: 26px; display: flex; align-items: center; }
-.link::before { content: ""; flex: 1; height: 1px; background: var(--line-strong); }
-.chain-title { font-family: var(--font-ui); font-size: .78rem; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); margin: 0 0 8px; }
-.chain-wrap + .chain-title { margin-top: 14px; }
-.chain-note { margin-top: 14px; }
+/* ---------- how the model works: diagrams and explanation ---------- */
+h3.sub { margin: 36px 0 14px; font-size: 1.25rem; }
+.section-head + h3.sub { margin-top: 8px; }
+.diagram { margin: 0 0 22px; background: var(--surface); border: 1px solid var(--line); padding: 16px 18px 14px; min-width: 0; }
+.diagram-scroll { overflow-x: auto; }
+.diagram svg { display: block; width: 100%; height: auto; color: var(--ink); font-family: var(--font-ui); }
+.diagram.flow svg { min-width: 780px; }
+.diagram-pair .diagram { margin-bottom: 0; }
+.diagram-pair svg { max-width: 520px; margin: 0 auto; }
+.diagram figcaption { font-size: .9rem; color: var(--ink-2); max-width: 78ch; padding-top: 12px; }
+.diagram text { fill: currentColor; font-size: 14px; }
+.diagram text.node { font-weight: 600; }
+.diagram text.minor { fill: var(--ink-2); font-size: 12.5px; }
+.diagram text.critlabel { fill: var(--dia-crit); }
+.diagram text.hooplabel { fill: var(--dia-hoop); }
+.diagram text.cablelabel { fill: var(--dia-cable); }
+.diagram .band { opacity: var(--flow-opacity); }
+.diagram .f-light { fill: var(--flow-light); }
+.diagram .f-elec { fill: var(--flow-elec); }
+.diagram .f-heat { fill: var(--flow-heat); }
+.diagram .s-light { stop-color: var(--flow-light); }
+.diagram .s-elec { stop-color: var(--flow-elec); }
+.diagram .s-heat { stop-color: var(--flow-heat); }
+.diagram .s-loss { stop-color: var(--flow-loss); }
+.diagram rect.node, .diagram .ink { fill: currentColor; }
+.diagram .habitat { fill: none; stroke: var(--dia-hab); stroke-width: 2.5; }
+.diagram .hull { fill: none; stroke: var(--dia-hab); stroke-width: 10; opacity: .8; }
+.diagram .crit, .diagram .critline { fill: none; stroke: var(--dia-crit); stroke-width: 1.5; stroke-dasharray: 6 5; }
+.diagram .hoop { fill: none; stroke: var(--dia-hoop); stroke-width: 2.5; }
+.diagram .hoop.thin { stroke-width: 1.5; }
+.diagram .hoopfill { fill: var(--dia-hoop); }
+.diagram .cable { fill: none; stroke: var(--dia-cable); stroke-width: 2.5; }
+.diagram .cablefill { fill: var(--dia-cable); }
+.diagram .bridge { fill: none; stroke: var(--dia-cable); stroke-width: 2; stroke-linejoin: round; }
+.diagram .grav, .diagram .rot { fill: none; stroke: currentColor; stroke-width: 1.5; }
+.diagram .grid { stroke: var(--line); stroke-width: 1; }
+.diagram .noself { fill: none; stroke: currentColor; stroke-width: 2; stroke-dasharray: 2 5; stroke-linecap: round; }
+.explain { display: grid; grid-template-columns: 1fr 1fr; gap: 22px 36px; margin: 0 0 8px; }
+@media (max-width: 640px) { .explain { grid-template-columns: 1fr; } }
+.explain h4 { font-size: .95rem; margin-bottom: 6px; padding-top: 10px; border-top: 2px solid var(--line-strong); }
+.explain p { font-size: .98rem; color: var(--ink-2); }
+.chain-note { margin-top: 22px; }
 
 /* ---------- controls ---------- */
 .chips { display: flex; flex-wrap: wrap; gap: 6px; font-family: var(--font-ui); }
