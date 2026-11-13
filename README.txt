@@ -21,3 +21,22 @@ The size can be overriden by command-line arguments
 	"--power" for the habitat power in W
 
 - The type of output depends on the number of runs and sizes, and can be adapted in output.py.
+
+- Examples:
+	python main.py --input Examples
+	python main.py --input MediumInput
+	python main.py --population 5000
+
+- The tests are run with
+	python -m unittest
+
+Website (directory docs):
+
+- docs/index.html is the start page, with the overview and the papers. docs/results.html shows the results of the predefined input sets.
+
+- The numbers and sketches of the results page come from the model. They are rebuilt (docs/data.js and docs/sketches, about one minute) with
+	python docs/build.py
+
+- To view the pages locally, run
+	python -m http.server 8765 --directory docs
+and open http://localhost:8765 in a browser.

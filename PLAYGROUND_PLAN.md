@@ -1,6 +1,7 @@
 # Website, playground and flight mode: implementation plan
 
-Status: plan, nothing built yet. Written 2026-11-12. Revised the same day: three
+Status: milestone 0 is built (2026-11-13), on the branch `playground`. Milestones 1 to 8
+are open. Written 2026-11-12. Revised the same day: three
 separate pages with a start page, a workbench layout for the playground, and flight
 as an overlay. Revised 2026-11-13: the results page is shortened.
 

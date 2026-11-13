@@ -1,344 +1,75 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" class="has-page-links">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Space Habitats Model</title>
-<meta name="description" content="Inputs and results of a physical model of energy flow and rotation in space habitats.">
+<title>Results · Space Habitats</title>
+<meta name="description" content="Results of a physical model of energy flow and rotation in space habitats: key assumptions, scaling with size, example habitats and seven shapes at three sizes.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..125,400..700&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&family=IBM+Plex+Mono:wght@400;500&display=swap">
-<style>
-:root {
-  color-scheme: light;
-  --bg: #f1f3f6;
-  --surface: #ffffff;
-  --surface-2: #e8ebf0;
-  --ink: #141a23;
-  --ink-2: #4b5665;
-  --ink-3: #7a8494;
-  --line: #d3d9e2;
-  --line-strong: #aeb7c4;
-  --accent: #b46f08;
-  --accent-ink: #8f5605;
-  --accent-soft: #f8e9cf;
-  --good: #1f7a3f;
-  --warn: #b45309;
-  --plate: #ffffff;
-  --shadow: 0 1px 2px rgba(20, 26, 35, .06), 0 8px 24px -12px rgba(20, 26, 35, .18);
-  --font-ui: "Archivo", "Helvetica Neue", Arial, sans-serif;
-  --font-body: "Source Serif 4", Georgia, "Times New Roman", serif;
-  --font-mono: "IBM Plex Mono", Consolas, "Courier New", monospace;
-}
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    color-scheme: dark;
-    --bg: #0f1319;
-    --surface: #181d25;
-    --surface-2: #212833;
-    --ink: #eef1f5;
-    --ink-2: #b3bcc8;
-    --ink-3: #7f8a99;
-    --line: #2b333f;
-    --line-strong: #3d4756;
-    --accent: #e3a43a;
-    --accent-ink: #f0be6a;
-    --accent-soft: #3a2b11;
-    --good: #5fc17f;
-    --warn: #f0a35a;
-    --plate: #f4f5f7;
-    --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 8px 24px -12px rgba(0, 0, 0, .6);
-  }
-}
-:root[data-theme="dark"] {
-  color-scheme: dark;
-  --bg: #0f1319;
-  --surface: #181d25;
-  --surface-2: #212833;
-  --ink: #eef1f5;
-  --ink-2: #b3bcc8;
-  --ink-3: #7f8a99;
-  --line: #2b333f;
-  --line-strong: #3d4756;
-  --accent: #e3a43a;
-  --accent-ink: #f0be6a;
-  --accent-soft: #3a2b11;
-  --good: #5fc17f;
-  --warn: #f0a35a;
-  --plate: #f4f5f7;
-  --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 8px 24px -12px rgba(0, 0, 0, .6);
-}
-
-* { box-sizing: border-box; }
-html { scroll-behavior: smooth; scroll-padding-top: 64px; }
-@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
-body {
-  margin: 0;
-  background: var(--bg);
-  color: var(--ink);
-  font-family: var(--font-body);
-  font-size: 17px;
-  line-height: 1.55;
-  -webkit-font-smoothing: antialiased;
-}
-a { color: var(--accent-ink); text-decoration-thickness: 1px; text-underline-offset: 2px; }
-a:hover { color: var(--ink); }
-:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-h1, h2, h3, h4 { font-family: var(--font-ui); font-weight: 600; line-height: 1.15; margin: 0; text-wrap: balance; }
-h1 { font-size: clamp(2rem, 4.4vw, 3.2rem); font-stretch: 90%; letter-spacing: -.01em; }
-h2 { font-size: 1.7rem; font-stretch: 95%; }
-h3 { font-size: 1.15rem; }
-p { margin: 0; }
-p + p { margin-top: .8em; }
-code, .mono { font-family: var(--font-mono); font-size: .86em; }
-sup { font-size: .72em; line-height: 0; }
-.x { padding: 0 .08em; }
-
-/* ---------- nav ---------- */
-.nav {
-  position: sticky; top: 0; z-index: 20;
-  background: color-mix(in srgb, var(--bg) 86%, transparent);
-  backdrop-filter: blur(10px);
-  border-bottom: 1px solid var(--line);
-}
-.nav-inner {
-  max-width: 1160px; margin: 0 auto; padding: 0 24px;
-  display: flex; align-items: center; gap: 24px; height: 52px;
-  font-family: var(--font-ui); font-size: .85rem;
-}
-.nav-brand { font-weight: 600; letter-spacing: .01em; white-space: nowrap; color: var(--ink); text-decoration: none; }
-.nav-links { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; }
-.nav-links::-webkit-scrollbar { display: none; }
-.nav-links a {
-  color: var(--ink-2); text-decoration: none; padding: 6px 10px; border-radius: 4px; white-space: nowrap;
-}
-.nav-links a:hover { color: var(--ink); background: var(--surface-2); }
-
-/* ---------- layout ---------- */
-.wrap { max-width: 1160px; margin: 0 auto; padding: 0 24px; }
-section.block { padding: 64px 0 24px; border-top: 1px solid var(--line); }
-section.block:first-of-type { border-top: 0; }
-.eyebrow {
-  font-family: var(--font-ui); font-size: .74rem; font-weight: 600; letter-spacing: .12em; text-transform: uppercase;
-  color: var(--accent-ink);
-}
-.section-head { display: grid; gap: 10px; margin-bottom: 28px; max-width: 68ch; }
-.section-head p { color: var(--ink-2); }
-.prose { max-width: 68ch; }
-.muted { color: var(--ink-3); }
-.small { font-size: .9rem; }
-
-/* ---------- hero ---------- */
-.hero { padding: 56px 0 40px; display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(280px, 1fr); gap: 48px; align-items: end; }
-.hero .lede { font-size: 1.15rem; color: var(--ink-2); max-width: 60ch; margin-top: 18px; }
-.hero-links { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-top: 22px; font-family: var(--font-ui); font-size: .9rem; }
-.facts { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; background: var(--line); border: 1px solid var(--line); }
-.fact { background: var(--surface); padding: 14px 16px; display: grid; gap: 2px; }
-.fact b { font-family: var(--font-ui); font-size: 1.5rem; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
-.fact span { font-family: var(--font-ui); font-size: .78rem; color: var(--ink-3); letter-spacing: .02em; }
-@media (max-width: 820px) { .hero { grid-template-columns: 1fr; } }
-
-/* ---------- energy chain ---------- */
-.chain-wrap { overflow-x: auto; padding-bottom: 8px; }
-.chain { display: flex; align-items: stretch; min-width: max-content; gap: 0; margin: 0; padding: 0; list-style: none; }
-.chain li { display: flex; align-items: stretch; }
-.stage {
-  width: 168px; padding: 12px 14px; background: var(--surface); border: 1px solid var(--line);
-  display: grid; align-content: start; gap: 4px; font-family: var(--font-ui);
-}
-.stage b { font-size: .92rem; font-weight: 600; }
-.stage span { font-size: .78rem; color: var(--ink-2); line-height: 1.35; }
-.stage.sun { border-color: var(--accent); background: var(--accent-soft); }
-.stage.hab { border-color: var(--line-strong); }
-.link { width: 26px; display: flex; align-items: center; }
-.link::before { content: ""; flex: 1; height: 1px; background: var(--line-strong); }
-.chain-note { margin-top: 14px; }
-
-/* ---------- controls ---------- */
-.chips { display: flex; flex-wrap: wrap; gap: 6px; font-family: var(--font-ui); }
-.chip {
-  border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink-2);
-  padding: 5px 12px; border-radius: 999px; font: inherit; font-size: .84rem; cursor: pointer; line-height: 1.3;
-}
-.chip:hover { color: var(--ink); border-color: var(--ink-3); }
-.chip[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
-.controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 22px; margin-bottom: 18px; }
-.controls label { font-family: var(--font-ui); font-size: .78rem; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); }
-.control-group { display: flex; align-items: center; gap: 10px; }
-
-/* ---------- tables ---------- */
-.table-wrap { overflow-x: auto; border: 1px solid var(--line); background: var(--surface); }
-table { border-collapse: collapse; width: 100%; font-family: var(--font-ui); font-size: .88rem; }
-th, td { text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
-th { font-weight: 600; font-size: .76rem; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); background: var(--surface); position: sticky; top: 52px; z-index: 1; }
-td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-tr.group td { background: var(--surface-2); font-weight: 600; font-size: .78rem; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-2); padding-top: 10px; padding-bottom: 6px; }
-td.desc { color: var(--ink-2); }
-td .old { color: var(--ink-3); text-decoration: line-through; margin-right: 8px; }
-td .new { color: var(--accent-ink); font-weight: 600; }
-tr.changed td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
-td.unit { color: var(--ink-3); white-space: nowrap; }
-td.best { color: var(--accent-ink); font-weight: 600; }
-
-/* ---------- figures ---------- */
-.figure { background: var(--surface); border: 1px solid var(--line); padding: 18px 18px 8px; margin-bottom: 22px; }
-.figure-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 20px; margin-bottom: 8px; }
-.figure-head h3 { font-size: 1.02rem; }
-.figure-head .chips { font-size: .8rem; }
-.figure .caption { font-size: .9rem; color: var(--ink-2); max-width: 78ch; padding: 4px 0 8px; }
-.plot { width: 100%; height: 440px; }
-.plot.short { height: 340px; }
-.fig-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; }
-.fig-grid .figure { margin-bottom: 0; }
-@media (max-width: 900px) { .fig-grid { grid-template-columns: 1fr; } }
-
-/* ---------- limits ---------- */
-.limits { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; border: 1px solid var(--line); background: var(--surface); }
-.limits li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 24px; padding: 12px 16px; border-bottom: 1px solid var(--line); font-family: var(--font-ui); font-size: .92rem; }
-.limits li:last-child { border-bottom: 0; }
-.limits .what { display: grid; gap: 2px; }
-.limits .what small { color: var(--ink-2); font-size: .82rem; }
-.limits .where { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--ink-2); font-size: .85rem; display: grid; gap: 1px; }
-.limits .where b { color: var(--ink); font-weight: 600; font-size: .95rem; }
-.limits .kind { font-size: .72rem; letter-spacing: .08em; text-transform: uppercase; color: var(--accent-ink); }
-@media (max-width: 640px) { .limits li { grid-template-columns: 1fr; } .limits .where { text-align: left; } }
-
-/* ---------- cards ---------- */
-.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 22px; }
-.card { background: var(--surface); border: 1px solid var(--line); display: grid; grid-template-rows: auto 1fr; box-shadow: var(--shadow); }
-.plate { background: var(--plate); border-bottom: 1px solid var(--line); aspect-ratio: 4 / 3; display: grid; place-items: center; overflow: hidden; cursor: zoom-in; }
-.plate img { width: 100%; height: 100%; object-fit: contain; display: block; }
-.card-body { padding: 16px 18px 18px; display: grid; gap: 12px; align-content: start; }
-.card-title { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
-.card-title h3 { font-size: 1.05rem; }
-.card-title .shape { font-family: var(--font-ui); font-size: .78rem; color: var(--ink-3); white-space: nowrap; }
-.kv { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 16px; margin: 0; }
-.kv div { display: grid; gap: 1px; }
-.kv dt { font-family: var(--font-ui); font-size: .74rem; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-3); }
-.kv dd { margin: 0; font-family: var(--font-ui); font-size: 1.02rem; font-variant-numeric: tabular-nums; }
-.kv dd small { color: var(--ink-3); font-size: .78rem; margin-left: 3px; }
-.status { display: flex; flex-wrap: wrap; gap: 6px; }
-.pill { font-family: var(--font-ui); font-size: .74rem; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--line-strong); color: var(--ink-2); display: inline-flex; align-items: center; gap: 5px; }
-.pill::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--ink-3); }
-.pill.good::before { background: var(--good); }
-.pill.warn { border-color: var(--warn); color: var(--warn); }
-.pill.warn::before { background: var(--warn); }
-.report { font-family: var(--font-ui); font-size: .82rem; color: var(--warn); }
-.btn {
-  font-family: var(--font-ui); font-size: .84rem; font-weight: 600; background: transparent; color: var(--ink);
-  border: 1px solid var(--line-strong); padding: 7px 12px; cursor: pointer; justify-self: start;
-}
-.btn:hover { border-color: var(--ink); background: var(--surface-2); }
-
-/* ---------- shape gallery ---------- */
-.gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; margin-bottom: 22px; }
-.gallery figure { margin: 0; display: grid; gap: 6px; }
-.gallery .plate { aspect-ratio: 1; border: 1px solid var(--line); }
-.gallery figcaption { font-family: var(--font-ui); font-size: .8rem; color: var(--ink-2); text-align: center; }
-
-/* ---------- dialog ---------- */
-dialog { border: 1px solid var(--line); background: var(--surface); color: var(--ink); padding: 0; max-width: min(960px, 94vw); width: 100%; max-height: 90vh; box-shadow: var(--shadow); }
-dialog::backdrop { background: rgba(10, 14, 20, .55); }
-.dlg-head { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 14px 20px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--surface); z-index: 2; }
-.dlg-head h3 { font-size: 1.05rem; }
-.dlg-body { padding: 0; overflow: auto; max-height: calc(90vh - 56px); }
-.dlg-body .table-wrap { border: 0; }
-.dlg-body th { top: 0; }
-.dlg-body .plate { aspect-ratio: auto; cursor: default; border: 0; }
-.dlg-body .plate img { max-height: calc(90vh - 80px); width: auto; max-width: 100%; }
-.dlg-notes { padding: 14px 20px; display: grid; gap: 8px; border-bottom: 1px solid var(--line); }
-
-/* ---------- footer / code ---------- */
-pre { background: var(--surface); border: 1px solid var(--line); padding: 14px 16px; overflow-x: auto; font-family: var(--font-mono); font-size: .84rem; line-height: 1.5; margin: 0; }
-footer { padding: 40px 0 56px; color: var(--ink-3); font-family: var(--font-ui); font-size: .84rem; border-top: 1px solid var(--line); margin-top: 48px; }
-.two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; }
-@media (max-width: 820px) { .two-col { grid-template-columns: 1fr; } }
-</style>
+<link rel="stylesheet" href="site.css">
 </head>
 <body>
 
-<nav class="nav" aria-label="Sections">
-  <div class="nav-inner">
-    <a class="nav-brand" href="#top">Space Habitats Model</a>
-    <div class="nav-links">
-      <a href="#model">Model</a>
-      <a href="#inputs">Inputs</a>
+<header class="site-header">
+  <div class="site-bar">
+    <a class="site-name" href="index.html">Space Habitats</a>
+    <nav class="site-links" aria-label="Site">
+      <a href="results.html" aria-current="page">Results</a>
+      <a href="playground.html" hidden>Playground</a>
+      <a href="index.html#papers">Papers</a>
+      <a href="https://github.com/RainerRolffs/SpaceHabitats">GitHub</a>
+    </nav>
+  </div>
+  <nav class="page-links" aria-label="Sections of this page">
+    <div class="page-links-inner">
+      <a href="#assumptions">Assumptions</a>
       <a href="#scan">Size scan</a>
       <a href="#examples">Examples</a>
       <a href="#shapes">Shapes</a>
-      <a href="#proposal">Proposal</a>
-      <a href="#reproduce">Reproduce</a>
     </div>
-  </div>
-</nav>
-
-<header class="wrap hero" id="top">
-  <div>
-    <div class="eyebrow">A physical model by Rainer Rolffs</div>
-    <h1 style="margin-top:12px">Energy flow and rotation in space habitats</h1>
-    <p class="lede">A rotating habitat needs sunlight in, waste heat out, and a structure that holds air, people and
-      itself together at one gravity. This page shows the inputs of the model, how the masses and sizes of its
-      components scale over fourteen orders of magnitude in population, and what seven habitat shapes look like at three sizes.</p>
-    <div class="hero-links">
-      <a href="https://space.nss.org/wp-content/uploads/NSS-JOURNAL-Energy-Flow-in-Space-Habitats.pdf">Paper: Energy flow</a>
-      <a href="https://space.nss.org/wp-content/uploads/NSS-JOURNAL-Rotation-of-Space-Habitats.pdf">Paper: Rotation</a>
-      <a href="https://www.researchgate.net/publication/394523296_Spreading_Life_to_Space_Habitats">Essay: Spreading life</a>
-      <a href="https://github.com/RainerRolffs/SpaceHabitats">Code on GitHub</a>
-    </div>
-  </div>
-  <div class="facts" id="facts"></div>
+  </nav>
 </header>
 
 <main class="wrap">
 
-<section class="block" id="model">
-  <div class="section-head">
-    <div class="eyebrow">Model</div>
-    <h2>Every watt that enters must leave again</h2>
-    <p>The model follows the habitat power from the Sun to deep space and sizes each component along the way. Rotation sets
-      the gravity on each floor and the structural mass needed to hold everything at its radius.</p>
-  </div>
-  <div class="chain-wrap">
-    <ol class="chain" aria-label="Energy path">
-      <li><div class="stage sun"><b>Sunlight</b><span>1360 W/m² at 1 AU, reduced by distance and shading</span></div><div class="link"></div></li>
-      <li><div class="stage"><b>Primary mirrors</b><span>reflectivity 0.5, concentration ×400, co-rotating where the structure allows</span></div><div class="link"></div></li>
-      <li><div class="stage"><b>Windows</b><span>reflect 30 %, absorb 5 %, cooled above 500 K</span></div><div class="link"></div></li>
-      <li><div class="stage"><b>Light channels</b><span>inner mirrors of reflectivity 0.99 spread light to 500 W/m²</span></div><div class="link"></div></li>
-      <li><div class="stage hab"><b>Habitat</b><span>light and electricity (25 %, from PV at 20 % efficiency) both end as heat at 12 to 27 °C</span></div><div class="link"></div></li>
-      <li><div class="stage"><b>Hull</b><span>conducts and radiates part of the heat directly; the rest needs active cooling</span></div><div class="link"></div></li>
-      <li><div class="stage"><b>Heat absorption</b><span>coolant pipes inside the habitat, 20 K temperature rise, 1 % of power for pumping</span></div><div class="link"></div></li>
-      <li><div class="stage"><b>Connection</b><span>pipes through the hull to the radiator, along the habitat and the radiator</span></div><div class="link"></div></li>
-      <li><div class="stage"><b>Radiator</b><span>emissivity 0.9 against a 3 K sky, limited to twice the rotational radius</span></div></li>
-    </ol>
-  </div>
-  <div class="chain-wrap">
-    <ol class="chain" aria-label="Rotation path">
-      <li><div class="stage hab"><b>Rotational radius</b><span>set by volume and shape; 1 g at the outermost floor</span></div><div class="link"></div></li>
-      <li><div class="stage"><b>Floors</b><span>stacked inward, 5 m plus 5 m scaled by the inverse gravity, until the axis</span></div><div class="link"></div></li>
-      <li><div class="stage"><b>Gravity distribution</b><span>ground area, floor volume and hull area per gravity level</span></div><div class="link"></div></li>
-      <li><div class="stage"><b>Co-rotational radius</b><span>√(σ/ρ · R / g): beyond it, a material of 10⁵ Nm/kg cannot hold its own weight</span></div><div class="link"></div></li>
-      <li><div class="stage"><b>Structure</b><span>cables, bridges and rings for air pressure, interior, hull, radiator, mirrors and PV</span></div></li>
-    </ol>
-  </div>
-  <p class="chain-note prose small muted">The values in this chain are the defaults. Every one of them is an input parameter listed below.</p>
-</section>
+<div class="page-head" id="top">
+  <div class="eyebrow">Results</div>
+  <h1>What the model gives for its predefined inputs</h1>
+  <p class="lede">How the masses and sizes of a habitat's components scale with its size, six example habitats and a
+    one-person proposal, and seven shapes at three sizes. The <a href="index.html">start page</a> has the overview,
+    the papers and how the model works.</p>
+</div>
 
-<section class="block" id="inputs">
+<section class="block" id="assumptions">
   <div class="section-head">
     <div class="eyebrow">Inputs</div>
-    <h2>Parameters</h2>
-    <p>The default set drives the size scan. The other sets are the predefined input classes of the code; pick one to see which
-      parameters it changes and to what.</p>
+    <h2>Key assumptions</h2>
+    <p>The defaults that set the scale of all results. Each input set below changes only what is listed for it.</p>
   </div>
-  <div class="controls">
-    <div class="control-group"><label>Input set</label><div class="chips" id="setChips"></div></div>
-    <div class="control-group" id="runGroup" hidden><label>Run</label><div class="chips" id="runChips"></div></div>
-  </div>
-  <p class="small muted" id="setNote" style="margin-bottom:14px"></p>
   <div class="table-wrap">
-    <table id="paramTable">
-      <thead><tr><th>Parameter</th><th>Value</th><th>Unit</th><th>Description</th></tr></thead>
+    <table class="assumptions" id="keyTable">
+      <thead><tr><th>Assumption</th><th>Default</th><th>Parameter</th></tr></thead>
       <tbody></tbody>
     </table>
   </div>
+  <ul class="set-lines" id="setLines"></ul>
+
+  <details class="all-params" id="allParams">
+    <summary id="allParamsSummary">All parameters with their defaults</summary>
+    <div class="all-params-body">
+      <div class="controls">
+        <div class="control-group"><span class="control-label">Input set</span><div class="chips" id="setChips"></div></div>
+        <div class="control-group" id="runGroup" hidden><span class="control-label">Run</span><div class="chips" id="runChips"></div></div>
+      </div>
+      <p class="small muted" id="setNote" style="margin-bottom:14px"></p>
+      <div class="table-wrap">
+        <table id="paramTable">
+          <thead><tr><th>Parameter</th><th>Value</th><th>Unit</th><th>Description</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+  </details>
 </section>
 
 <section class="block" id="scan">
@@ -348,13 +79,13 @@ footer { padding: 40px 0 56px; color: var(--ink-3); font-family: var(--font-ui);
     <p id="scanIntro"></p>
   </div>
   <div class="controls">
-    <div class="control-group"><label>Size axis</label><div class="chips" id="xChips">
-      <button class="chip" data-x="habPower" aria-pressed="true">Habitat power</button>
-      <button class="chip" data-x="habVolume" aria-pressed="false">Interior volume</button>
-      <button class="chip" data-x="population" aria-pressed="false">Population</button>
+    <div class="control-group"><span class="control-label">Size axis</span><div class="chips" id="xChips">
+      <button class="chip" type="button" data-x="habPower" aria-pressed="true">Habitat power</button>
+      <button class="chip" type="button" data-x="habVolume" aria-pressed="false">Interior volume</button>
+      <button class="chip" type="button" data-x="population" aria-pressed="false">Population</button>
     </div></div>
   </div>
-  <div id="scanCharts"></div>
+  <div class="fig-grid" id="scanCharts"></div>
 
   <h3 style="margin:32px 0 12px">Where the cylinder reaches its limits</h3>
   <p class="prose small muted" style="margin-bottom:14px">The smallest size in the scan at which each condition first holds.</p>
@@ -365,15 +96,11 @@ footer { padding: 40px 0 56px; color: var(--ink-3); font-family: var(--font-ui);
   <div class="section-head">
     <div class="eyebrow">Results · examples</div>
     <h2>Six habitats from one to a hundred million people</h2>
-    <p>Each example uses a different shape. The sketches show the habitat in green, its co-rotating light collection
-      in yellow, the photovoltaic ring in blue, the radiator in grey and the critical co-rotational radius as a dashed red circle.</p>
+    <p>Each example uses a different shape. The seventh card is the proposal for a single person. The sketches show the
+      habitat in green, its co-rotating light collection in yellow, the photovoltaic ring in blue, the radiator in grey
+      and the critical co-rotational radius as a dashed red circle.</p>
   </div>
   <div class="cards" id="exampleCards"></div>
-  <div class="figure" style="margin-top:22px">
-    <div class="figure-head"><h3>Ground gravity distribution of the examples</h3></div>
-    <div class="plot short" id="exGravity"></div>
-    <p class="caption">Share of the total ground area on each floor, plotted at the gravity of that floor. The outermost floor sits at the maximum gravity.</p>
-  </div>
 </section>
 
 <section class="block" id="shapes">
@@ -383,11 +110,10 @@ footer { padding: 40px 0 56px; color: var(--ink-3); font-family: var(--font-ui);
     <p id="shapeIntro"></p>
   </div>
   <div class="controls">
-    <div class="control-group"><label>Size</label><div class="chips" id="sizeChips"></div></div>
+    <div class="control-group"><span class="control-label">Size</span><div class="chips" id="sizeChips"></div></div>
   </div>
-  <div class="gallery" id="shapeGallery"></div>
   <div class="table-wrap" style="margin-bottom:22px">
-    <table id="shapeTable"><thead></thead><tbody></tbody></table>
+    <table class="shape-table" id="shapeTable"><thead></thead><tbody></tbody></table>
   </div>
   <div class="fig-grid">
     <div class="figure">
@@ -403,42 +129,11 @@ footer { padding: 40px 0 56px; color: var(--ink-3); font-family: var(--font-ui);
   </div>
 </section>
 
-<section class="block" id="proposal">
-  <div class="section-head">
-    <div class="eyebrow">Results · proposal</div>
-    <h2>A one-person habitat</h2>
-    <p>The smallest configuration in the code: a half tube, half dumbbell with a light hull, air cooling, spiraling floors and
-      unconcentrated sunlight. Twenty parameters differ from the defaults.</p>
-  </div>
-  <div class="cards" id="proposalCards"></div>
-</section>
-
-<section class="block" id="reproduce">
-  <div class="section-head">
-    <div class="eyebrow">Reproduce</div>
-    <h2>Run the model yourself</h2>
-    <p>The numbers on this page come straight from the Python model. Regenerate them, or run any input set with the original plots.</p>
-  </div>
-  <div class="two-col">
-    <div>
-      <h3 style="margin-bottom:8px">Rebuild this page's data</h3>
-      <pre>python docs/build.py</pre>
-      <p class="small muted" style="margin-top:8px">Writes <code>docs/data.js</code> and the sketches in <code>docs/sketches/</code>. Takes about three minutes.</p>
-    </div>
-    <div>
-      <h3 style="margin-bottom:8px">Run an input set with the original figures</h3>
-      <pre>python main.py --input Examples
-python main.py --input MediumInput
-python main.py --population 5000</pre>
-      <p class="small muted" style="margin-top:8px">Edit <code>input.py</code> to define your own parameters.</p>
-    </div>
-  </div>
-</section>
-
 </main>
 
 <footer class="wrap">
-  <span id="footerNote"></span>
+  <p id="footerNote"></p>
+  <p>The <a href="index.html">start page</a> has the overview, the papers and how the model works.</p>
 </footer>
 
 <dialog id="dlg">
@@ -448,104 +143,97 @@ python main.py --population 5000</pre>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/plotly.js/3.1.0/plotly.min.js"></script>
 <script src="data.js"></script>
+<script src="js/charts.js"></script>
 <script>
 (function () {
   const D = window.SH_DATA;
-  const Q = Object.fromEntries(D.quantities.map(q => [q.key, q]));
-  const $ = (s, el) => (el || document).querySelector(s);
-  const el = (tag, attrs, children) => {
-    const n = document.createElement(tag);
-    if (attrs) for (const [k, v] of Object.entries(attrs)) {
-      if (k === 'class') n.className = v; else if (k === 'html') n.innerHTML = v; else if (k === 'text') n.textContent = v; else n.setAttribute(k, v);
-    }
-    (children || []).forEach(c => n.appendChild(typeof c === 'string' ? document.createTextNode(c) : c));
-    return n;
-  };
+  const { $, el, fmt, fmtPop, shapeName } = SH;
+  const code = name => '<code>' + name + '</code>';
 
-  // ---------- formatting ----------
-  function fmt(v, digits) {
-    digits = digits || 3;
-    if (v === null || v === undefined) return '–';
-    if (typeof v === 'boolean') return v ? 'yes' : 'no';
-    if (v === 0) return '0';
-    const a = Math.abs(v);
-    if (a >= 1e5 || a < 1e-2) {
-      let e = Math.floor(Math.log10(a));
-      let m = v / Math.pow(10, e);
-      let ms = m.toPrecision(digits);
-      if (Math.abs(parseFloat(ms)) >= 10) { e += 1; ms = (m / 10).toPrecision(digits); }
-      ms = String(parseFloat(ms));
-      return ms + '<span class="x">×</span>10<sup>' + e + '</sup>';
-    }
-    return String(parseFloat(v.toPrecision(digits)));
-  }
-  function fmtPlain(v, digits) {
-    digits = digits || 3;
-    if (v === null || v === undefined) return '–';
-    if (v === 0) return '0';
-    const a = Math.abs(v);
-    if (a >= 1e5 || a < 1e-2) return v.toExponential(digits - 1).replace('e+', 'e');
-    return String(parseFloat(v.toPrecision(digits)));
-  }
-  function fmtPop(v) {
-    if (v >= 1e6) return fmt(v, 2);
-    if (v >= 1000) return Math.round(v).toLocaleString('en-US');
-    return String(parseFloat(v.toPrecision(2)));
-  }
-  const valueCell = (v, unit) => '<span>' + fmt(v) + '</span>' + (unit ? '<small>' + unit + '</small>' : '');
+  $('#footerNote').textContent = 'Model results generated on ' + D.generated + ' with the code in the SpaceHabitats repository. Charts drawn with Plotly.';
 
-  // ---------- theme ----------
-  function tokens() {
-    const cs = getComputedStyle(document.documentElement);
-    const g = n => cs.getPropertyValue(n).trim();
-    const dark = matchMedia('(prefers-color-scheme: dark)').matches;
-    const stamp = document.documentElement.getAttribute('data-theme');
-    const isDark = stamp === 'dark' || (stamp !== 'light' && dark);
-    return { ink: g('--ink'), ink2: g('--ink-2'), ink3: g('--ink-3'), line: g('--line'), surface: g('--surface'),
-             accent: g('--accent'), font: g('--font-ui'), isDark };
-  }
-  const PALETTE = {
-    light: ['#2a78d6', '#eb6834', '#1baf7a', '#eda100', '#e87ba4', '#008300', '#4a3aa7', '#e34948'],
-    dark:  ['#3987e5', '#d95926', '#199e70', '#c98500', '#d55181', '#008300', '#9085e9', '#e66767']
-  };
-  const color = (slot, t) => PALETTE[t.isDark ? 'dark' : 'light'][slot % 8];
-
-  function axis(t, title, type) {
-    return { title: { text: title, font: { size: 12, color: t.ink2 } }, type: type || 'log', exponentformat: 'power', showexponent: 'all',
-             gridcolor: t.line, zeroline: false, linecolor: t.line, ticks: 'outside', tickcolor: t.line, tickfont: { size: 11 },
-             showspikes: false, automargin: true };
-  }
-  function layout(t, xTitle, yTitle, opts) {
-    opts = opts || {};
-    return Object.assign({
-      margin: { l: 56, r: 12, t: 8, b: 40 },
-      paper_bgcolor: 'rgba(0,0,0,0)', plot_bgcolor: 'rgba(0,0,0,0)',
-      font: { family: t.font, color: t.ink2, size: 12 },
-      xaxis: axis(t, xTitle, opts.xType), yaxis: axis(t, yTitle, opts.yType),
-      hovermode: opts.hover || 'x unified',
-      hoverlabel: { bgcolor: t.surface, bordercolor: t.line, font: { color: t.ink, family: t.font, size: 12 } },
-      legend: { orientation: 'h', y: -0.18, yanchor: 'top', x: 0, font: { size: 11.5, color: t.ink2 }, itemwidth: 30 },
-      showlegend: true
-    }, opts.layout || {});
-  }
-  const CONFIG = { responsive: true, displaylogo: false, modeBarButtonsToRemove: ['lasso2d', 'select2d', 'autoScale2d', 'toggleSpikelines'] };
-
-  // ---------- hero facts ----------
-  (function facts() {
-    const nRuns = D.sets.reduce((n, s) => n + s.runs.length, 0);
-    const pw = D.scan.series.habPower;
-    const f = [
-      [D.params.length, 'input parameters'],
-      [pw.length, 'sizes in the scan'],
-      [fmt(pw[0], 1) + ' to ' + fmt(pw[pw.length - 1], 1), 'watts of habitat power'],
-      [nRuns, 'habitats sketched in 7 shapes']
-    ];
-    $('#facts').append(...f.map(([b, s]) => el('div', { class: 'fact' }, [el('b', { html: String(b) }), el('span', { text: s })])));
-    $('#footerNote').textContent = 'Model results generated on ' + D.generated + ' with the code in the SpaceHabitats repository. Charts drawn with Plotly.';
+  // ---------- key assumptions ----------
+  // Rows in the order shown. A row with several parameters gives a range. Which parameters count is set by the key flag of docs/build.py.
+  const KEY_ROWS = [
+    [['volumePerPerson'], 'Interior volume per person'],
+    [['powerPerPerson'], 'Power per person'],
+    [['interiorMassPerPerson'], 'Interior mass per person'],
+    [['hullSurfaceDensity'], 'Surface density of the hull'],
+    [['maxGravity'], 'Gravity on the outermost floor'],
+    [['airPressure'], 'Air pressure'],
+    [['stressPerDensity'], 'Tensile stress per density of the structural material'],
+    [['constantFloorHeight'], 'Floor height, part independent of radius'],
+    [['variableFloorHeight'], 'Floor height, part that grows with lower gravity'],
+    [['solarDistance'], 'Distance to the Sun'],
+    [['electricFraction'], 'Electric share of the habitat power'],
+    [['electricEfficiency'], 'Efficiency of converting sunlight to electricity'],
+    [['minHabTemp', 'maxHabTemp'], 'Temperature range of the habitat'],
+    [['coolantType'], 'Coolant']
+  ];
+  (function keyAssumptions() {
+    const P = Object.fromEntries(D.params.map(p => [p.name, p]));
+    const value = p => /^[-+0-9.e]+$/i.test(p.value) ? fmt(Number(p.value), 4) : p.value;
+    const unit = p => p.unit.split('=')[0].replace('^2', '²').replace('^3', '³');
+    const listed = new Set();
+    const rows = KEY_ROWS.filter(([names]) => names.every(n => P[n] && P[n].key));
+    rows.forEach(([names]) => names.forEach(n => listed.add(n)));
+    // a parameter flagged as key without a row here still shows, with its source comment
+    D.params.filter(p => p.key && !listed.has(p.name)).forEach(p => rows.push([[p.name], p.comment || p.name]));
+    $('#keyTable tbody').replaceChildren(...rows.map(([names, label]) => {
+      const ps = names.map(n => P[n]);
+      const u = unit(ps[0]);
+      return el('tr', {}, [
+        el('td', { text: label }),
+        el('td', { class: 'value', html: ps.map(value).join(' to ') + (u ? '<small>' + u + '</small>' : '') }),
+        el('td', { class: 'name', html: names.map(code).join(', ') })
+      ]);
+    }));
   })();
 
-  // ---------- inputs ----------
+  // ---------- input sets: one line each, naming what the set changes ----------
+  function setChanges(set) {
+    const names = [];
+    set.runs.forEach(r => Object.keys(r.overrides || {}).forEach(k => { if (!names.includes(k)) names.push(k); }));
+    const constant = [], varying = [];
+    for (const k of names) {
+      const vals = set.runs.map(r => (r.overrides || {})[k]);
+      if (vals.every(v => v === vals[0])) constant.push(k + ' = ' + vals[0]); else varying.push(k);
+    }
+    return { names, constant, varying };
+  }
+  (function setLines() {
+    const population = D.params.find(p => p.name === 'population');
+    const showSet = id => {
+      inputState.set = id; inputState.run = 0;
+      renderSetChips(); renderRunChips(); renderParams();
+      const details = $('#allParams');
+      details.open = true;
+      details.scrollIntoView({ block: 'start' });
+    };
+    const line = (id, title, html) => {
+      const b = el('button', { class: 'linkbtn', type: 'button', text: 'Parameters of this set' });
+      b.addEventListener('click', () => showSet(id));
+      return el('li', {}, [el('b', { text: title }), el('span', { class: 'changes', html }), b]);
+    };
+    const lines = [line('default', 'Default', 'Changes nothing. It drives the size scan, with ' + code('population') + ' = ' + population.value + '.')];
+    for (const set of D.sets) {
+      const c = setChanges(set);
+      let html;
+      if (c.names.length > 8) html = c.names.length + ' parameters differ from the defaults.';
+      else {
+        const wrap = s => s.replace(/^(\w+)/, '<code>$1</code>');
+        html = c.constant.map(wrap).join(', ');
+        if (c.varying.length) html += (html ? '. ' : '') + 'Different per habitat: ' + c.varying.map(code).join(', ');
+        html += '.';
+      }
+      lines.push(line(set.id, set.title, html));
+    }
+    $('#setLines').replaceChildren(...lines);
+  })();
+
+  // ---------- all parameters (collapsed) ----------
   const inputState = { set: 'default', run: 0 };
+  $('#allParamsSummary').textContent = 'All ' + D.params.length + ' parameters with their defaults';
   function renderSetChips() {
     const chips = $('#setChips');
     const items = [{ id: 'default', title: 'Default' }].concat(D.sets.map(s => ({ id: s.id, title: s.title })));
@@ -591,91 +279,15 @@ python main.py --population 5000</pre>
 
   // ---------- size scan ----------
   const S = D.scan.series;
-  const X_TITLES = { habPower: 'Habitat power [W]', habVolume: 'Interior volume [m³]', population: 'Population' };
-  let xKey = 'habPower';
-  const CHARTS = [
-    { id: 'mass', title: 'Mass per habitat power', y: 'Mass per power [kg/W]', per: 'habPower',
-      caption: 'Each component mass divided by the habitat power. Where a curve is flat, the component scales linearly with size.',
-      groups: {
-        'Main components': [['hullMass', 'Hull', 0], ['interiorMass', 'Habitat interior', 1], ['electricMass', 'Electricity generation', 2], ['lightMass', 'Light collection', 3], ['totalCoolingMass', 'Total cooling', 4], ['totalStructuralMass', 'Structure', 5], ['totalMass', 'Total', 6, 'dot']],
-        'Cooling breakdown': [['totalCoolingMass', 'Total cooling', 4], ['absorptionSurfaceMass', 'Absorption surface', 0, 'dash'], ['emissionSurfaceMass', 'Emission surface', 1, 'dash'], ['connectionSurfaceMass', 'Connection surface', 2, 'dash'], ['absorptionCoolantMass', 'Absorption coolant', 0, 'dot'], ['connectionCoolantMass', 'Connection coolant', 2, 'dot'], ['emissionCoolantMass', 'Emission coolant', 1, 'dot'], ['electricCoolingMass', 'Additional electricity', 5, 'dash']],
-        'Structure breakdown': [['totalStructuralMass', 'Total structural', 5], ['pressureStructuralMass', 'Pressure containment', 0], ['interiorStructuralMass', 'Interior support', 1], ['hullStructuralMass', 'Hull support', 2], ['radiatorStructuralMass', 'Radiator support', 3], ['lightStructuralMass', 'Mirror support', 4], ['electricStructuralMass', 'PV support', 6]]
-      } },
-    { id: 'area', title: 'Area per habitat power', y: 'Area per power [m²/W]', per: 'habPower',
-      caption: 'Surfaces of the energy system compared with the hull. Cross sections are the flow areas of the coolant.',
-      groups: {
-        'Surfaces': [['hullSurface', 'Hull surface', 0], ['lightCollectionArea', 'Light collection', 3, 'dash'], ['lightChannelSurface', 'Light channels', 3], ['windowArea', 'Windows', 6], ['electricArea', 'Electricity generation', 2, 'dash'], ['absorptionSurface', 'Absorption surface', 1], ['emissionSurface', 'Emission surface', 7], ['connectionSurface', 'Connection surface', 4]],
-        'Cross sections': [['absorptionCrossSection', 'Absorption cross section', 1, 'dash'], ['connectionCrossSection', 'Connection cross section', 4, 'dash'], ['emissionCrossSection', 'Emission cross section', 7, 'dash']]
-      } },
-    { id: 'length', title: 'Length per habitat power', y: 'Length per power [m/W]', per: 'habPower',
-      caption: 'The rotational radius grows with the cube root of volume, so its ratio to power falls. The critical co-rotational radius grows only with its square root.',
-      groups: {
-        'Lengths': [['rotationalRadius', 'Rotational radius', 0], ['coRotationalRadius', 'Critical co-rotational radius', 7, 'dash'], ['effectiveHabRadius', 'Effective habitat radius', 2], ['collectionRadius', 'Energy collection radius', 3], ['emissionRadius', 'Emission radius', 4], ['emissionLength', 'Emission length', 5], ['totalLength', 'Total connection length', 6]]
-      } },
-    { id: 'power', title: 'Power flows as a fraction of habitat power', y: 'Fraction of habitat power', per: 'habPower',
-      caption: 'Small habitats lose their heat through the hull; large ones radiate almost everything through the radiator. Friction is fixed at 1 % of the cooling power per stage.',
-      groups: {
-        'Power flows': [['hullPower', 'Hull transmission', 0], ['radiatorPower', 'Radiator emission', 7], ['lightPower', 'Lighting', 3, 'dash'], ['electricHabPower', 'Electricity', 2, 'dot'], ['lightAbsPower', 'Light absorption in channels', 4, 'dash'], ['windowCoolingPower', 'Window cooling', 6, 'dash'], ['windowToHabPower', 'Heating by windows', 1, 'dash']],
-        'Friction': [['absorptionFrictionPower', 'Absorption friction', 1, 'dot'], ['connectionFrictionPower', 'Connection friction', 4, 'dot'], ['emissionFrictionPower', 'Emission friction', 7, 'dot'], ['electricCoolingPower', 'Electricity for cooling pumps', 2]]
-      } },
-    { id: 'structure', title: 'Structural mass per interior volume', y: 'Mass per volume [kg/m³]', per: 'habVolume',
-      caption: 'Solid: the structural mass needed to support a component. Dashed: the mass of that component. Support grows steeply once radii approach the co-rotational radius.',
-      groups: {
-        'Structure vs. supported mass': [['pressureStructuralMass', 'Pressure containment', 4], ['pressureReferenceMass', 'Air & coolant', 4, 'dash'], ['interiorStructuralMass', 'Interior support', 5], ['interiorReferenceMass', 'Interior & absorption cooling', 5, 'dash'], ['hullStructuralMass', 'Hull support', 7], ['hullReferenceMass', 'Hull', 7, 'dash'], ['radiatorStructuralMass', 'Radiator support', 0], ['radiatorReferenceMass', 'Radiator', 0, 'dash'], ['lightStructuralMass', 'Mirror support', 3], ['lightReferenceMass', 'Co-rotating mirrors', 3, 'dash'], ['electricStructuralMass', 'PV support', 6], ['electricReferenceMass', 'Co-rotating PV', 6, 'dash']]
-      } },
-    { id: 'density', title: 'Main mass components per interior volume', y: 'Mass per volume [kg/m³]', per: 'habVolume',
-      caption: 'The total habitat mass per cubic metre has a minimum where hull and structure are both small compared with the interior.',
-      groups: {
-        'Main components': [['interiorMass', 'Interior', 5], ['hullMass', 'Hull', 7], ['totalCoolingMass', 'Cooling', 0], ['totalStructuralMass', 'Structural', 1], ['totalMass', 'Total habitat', 6, 'dot']]
-      } }
-  ];
-  const chartState = {};
-  function scanTraces(chart, groupName, t) {
-    const xs = S[xKey];
-    return chart.groups[groupName].map(([key, label, slot, dash]) => ({
-      x: xs, y: S[key].map((v, i) => (v === null || S[chart.per][i] === null) ? null : v / S[chart.per][i]),
-      name: label, mode: 'lines', line: { width: 2, dash: dash || 'solid', color: color(slot, t) },
-      hovertemplate: '%{y:.3~e}', connectgaps: false
-    }));
-  }
-  function drawScanChart(chart) {
-    const t = tokens();
-    const g = chartState[chart.id] || Object.keys(chart.groups)[0];
-    const lay = layout(t, X_TITLES[xKey], chart.y);
-    lay.margin.b = 40;
-    Plotly.react('plot-' + chart.id, scanTraces(chart, g, t), lay, CONFIG);
-  }
-  function buildScanCharts() {
-    const host = $('#scanCharts');
-    for (const chart of CHARTS) {
-      const names = Object.keys(chart.groups);
-      chartState[chart.id] = names[0];
-      const chips = el('div', { class: 'chips', role: 'group', 'aria-label': 'Series group' });
-      if (names.length > 1) {
-        for (const n of names) {
-          const b = el('button', { class: 'chip', type: 'button', 'aria-pressed': String(n === names[0]), text: n });
-          b.addEventListener('click', () => { chartState[chart.id] = n; chips.querySelectorAll('.chip').forEach(c => c.setAttribute('aria-pressed', String(c === b))); drawScanChart(chart); });
-          chips.appendChild(b);
-        }
-      }
-      host.appendChild(el('div', { class: 'figure' }, [
-        el('div', { class: 'figure-head' }, [el('h3', { text: chart.title }), chips]),
-        el('div', { class: 'plot', id: 'plot-' + chart.id }),
-        el('p', { class: 'caption', text: chart.caption })
-      ]));
-    }
-    CHARTS.forEach(drawScanChart);
-  }
   $('#scanIntro').innerHTML = 'The default input set: a cylinder 1.3 times as long as its radius, 1600 m³ and 40 kW per person, computed for ' +
     S.population.length + ' sizes from ' + fmt(S.habPower[0], 1) + ' W to ' + fmt(S.habPower[S.habPower.length - 1], 1) +
     ' W of habitat power, i.e. ' + fmt(S.population[0], 2) + ' to ' + fmt(S.population[S.population.length - 1], 2) +
     ' people. Every curve is divided by habitat power or interior volume, so a flat line means linear scaling.';
+  const scan = SH.scanCharts($('#scanCharts'), S);
   $('#xChips').querySelectorAll('.chip').forEach(b => b.addEventListener('click', () => {
-    xKey = b.dataset.x;
     $('#xChips').querySelectorAll('.chip').forEach(c => c.setAttribute('aria-pressed', String(c === b)));
-    CHARTS.forEach(drawScanChart);
+    scan.setX(b.dataset.x);
   }));
-  buildScanCharts();
 
   // limits
   (function limits() {
@@ -706,7 +318,9 @@ python main.py --population 5000</pre>
       return el('span', { class: 'pill ' + (ok ? (neutral ? '' : 'good') : (neutral ? '' : 'warn')), text: ok ? yes : no });
     }));
   }
-  function runCard(set, run, idx) {
+  // opts.tag: a label above the title. opts.note: a sentence below it.
+  function runCard(set, run, opts) {
+    opts = opts || {};
     const r = run.results;
     const img = el('div', { class: 'plate', title: 'Enlarge sketch' }, [el('img', { src: run.sketch, alt: 'Sketch of ' + run.label, loading: 'lazy' })]);
     img.addEventListener('click', () => openSketch(run));
@@ -722,13 +336,14 @@ python main.py --population 5000</pre>
     ].map(([k, v, u]) => el('div', {}, [el('dt', { text: k }), el('dd', { html: v + (u ? '<small>' + u + '</small>' : '') })])));
     const btn = el('button', { class: 'btn', type: 'button', text: 'All results' });
     btn.addEventListener('click', () => openResults(set, run));
-    const body = [el('div', { class: 'card-title' }, [el('h3', { text: run.label }), el('span', { class: 'shape', text: shapeName(run.shape) })]), kv, pills(run)];
+    const body = [];
+    if (opts.tag) body.push(el('div', { class: 'eyebrow', text: opts.tag }));
+    body.push(el('div', { class: 'card-title' }, [el('h3', { text: run.label }), el('span', { class: 'shape', text: shapeName(run.shape) })]));
+    if (opts.note) body.push(el('p', { class: 'card-note', text: opts.note }));
+    body.push(kv, pills(run));
     for (const rep of run.reports) body.push(el('p', { class: 'report', text: rep }));
     body.push(btn);
     return el('article', { class: 'card' }, [img, el('div', { class: 'card-body' }, body)]);
-  }
-  function shapeName(s) {
-    return { Cylinder: 'Cylinder', Tube: 'Tube', Oblate: 'Oblate spheroid', Torus: 'Torus', Dumbbell: 'Dumbbell', DumbbellTube: 'Dumbbell with tube', HalfTubeHalfDumbbell: 'Half tube, half dumbbell' }[s] || s;
   }
 
   // dialog
@@ -751,34 +366,25 @@ python main.py --population 5000</pre>
     const notes = el('div', { class: 'dlg-notes' }, [pills(run)]);
     for (const rep of run.reports) notes.appendChild(el('p', { class: 'report', text: rep }));
     const ovKeys = Object.keys(run.overrides || {});
-    if (ovKeys.length) notes.appendChild(el('p', { class: 'small muted', html: 'Changed from the defaults: ' + ovKeys.map(k => '<code>' + k + '</code> = ' + run.overrides[k]).join(', ') }));
+    if (ovKeys.length) notes.appendChild(el('p', { class: 'small muted', html: 'Changed from the defaults: ' + ovKeys.map(k => code(k) + ' = ' + run.overrides[k]).join(', ') }));
     $('#dlgBody').replaceChildren(notes, el('div', { class: 'table-wrap' }, [el('table', {}, [
       el('thead', {}, [el('tr', {}, [el('th', { text: 'Quantity' }), el('th', { class: 'num', text: 'Value' }), el('th', { text: 'Unit' })])]),
       el('tbody', {}, rows)])]));
     dlg.showModal();
   }
 
-  // gravity distribution chart
-  function gravityTraces(runs, t) {
-    return runs.map((run, i) => ({
-      x: run.gravity.gravity, y: run.gravity.groundFraction, name: run.label, mode: 'lines+markers',
-      line: { width: 2, color: color(i, t) }, marker: { size: 6, color: color(i, t) },
-      hovertemplate: '%{y:.1%} at %{x:.2f} m/s²'
-    }));
-  }
-  function drawGravity(id, runs) {
-    const t = tokens();
-    const lay = layout(t, 'Gravity [m/s²]', 'Share of ground area', { xType: 'linear', yType: 'linear', hover: 'closest' });
-    lay.yaxis.tickformat = '.0%';
-    lay.yaxis.rangemode = 'tozero';
-    lay.xaxis.rangemode = 'tozero';
-    Plotly.react(id, gravityTraces(runs, t), lay, CONFIG);
-  }
-
-  // ---------- examples ----------
+  // ---------- examples, with the proposal as a seventh card ----------
   const EX = D.sets.find(s => s.id === 'examples');
-  $('#exampleCards').replaceChildren(...EX.runs.map((r, i) => runCard(EX, r, i)));
-  drawGravity('exGravity', EX.runs);
+  const PR = D.sets.find(s => s.id === 'proposal');
+  $('#exampleCards').replaceChildren(
+    ...EX.runs.map(r => runCard(EX, r)),
+    ...PR.runs.map(r => runCard(PR, r, { tag: 'Proposal', note: PR.description + ' ' + Object.keys(r.overrides).length + ' parameters differ from the defaults.' })),
+    el('div', { class: 'figure' }, [
+      el('div', { class: 'figure-head' }, [el('h3', { text: 'Ground gravity distribution of the six examples' })]),
+      el('div', { class: 'plot short', id: 'exGravity' }),
+      el('p', { class: 'caption', text: 'Share of the total ground area on each floor, plotted at the gravity of that floor. The outermost floor sits at the maximum gravity.' })
+    ]));
+  SH.drawGravity('exGravity', EX.runs);
 
   // ---------- shapes ----------
   const SIZES = ['S', 'M', 'L'].map(id => D.sets.find(s => s.id === id));
@@ -801,13 +407,13 @@ python main.py --population 5000</pre>
   }
   function renderShapes() {
     const set = SIZES[sizeIdx];
-    $('#shapeGallery').replaceChildren(...set.runs.map(run => {
+    const thead = $('#shapeTable thead'), tbody = $('#shapeTable tbody');
+    // the sketches are the header row of the table
+    thead.replaceChildren(el('tr', {}, [el('th', { text: 'Quantity' })].concat(set.runs.map(run => {
       const plate = el('div', { class: 'plate', title: 'Enlarge sketch' }, [el('img', { src: run.sketch, alt: 'Sketch of ' + run.label, loading: 'lazy' })]);
       plate.addEventListener('click', () => openSketch(run));
-      return el('figure', {}, [plate, el('figcaption', { text: run.label })]);
-    }));
-    const thead = $('#shapeTable thead'), tbody = $('#shapeTable tbody');
-    thead.replaceChildren(el('tr', {}, [el('th', { text: 'Quantity' })].concat(set.runs.map(r => el('th', { class: 'num', text: r.label })), [el('th', { text: 'Unit' })])));
+      return el('th', { class: 'sketch', scope: 'col' }, [plate, run.label]);
+    }), [el('th', { text: 'Unit' })])));
     const rows = SHAPE_ROWS.map(([key, label, unit, best]) => {
       const vals = set.runs.map(r => r.results[key]);
       const valid = vals.filter(v => v !== null && v !== undefined);
@@ -825,28 +431,14 @@ python main.py --population 5000</pre>
     }), [el('td', {})])));
     tbody.replaceChildren(...rows);
     $('#shapeGravTitle').textContent = 'Ground gravity distribution, ' + set.title.toLowerCase();
-    drawGravity('shapeGravity', set.runs);
+    SH.drawGravity('shapeGravity', set.runs);
   }
-  function drawShapeScan() {
-    const t = tokens();
-    const ss = D.shapeScan;
-    const traces = [];
-    ss.runs.forEach((run, i) => {
-      traces.push({ x: ss.habVolume, y: run.hullMassPerVolume, name: run.label, legendgroup: run.label, mode: 'lines', line: { width: 2, color: color(i, t) }, hovertemplate: 'hull %{y:.3~e}', connectgaps: false });
-      traces.push({ x: ss.habVolume, y: run.structuralMassPerVolume, name: run.label + ' structure', legendgroup: run.label, showlegend: false, mode: 'lines', line: { width: 2, dash: 'dot', color: color(i, t) }, hovertemplate: 'structure %{y:.3~e}', connectgaps: false });
-    });
-    Plotly.react('shapeScan', traces, layout(t, 'Interior volume [m³]', 'Mass per volume [kg/m³]'), CONFIG);
-  }
-  renderSizeChips(); renderShapes(); drawShapeScan();
-
-  // ---------- proposal ----------
-  const PR = D.sets.find(s => s.id === 'proposal');
-  $('#proposalCards').replaceChildren(...PR.runs.map((r, i) => runCard(PR, r, i)));
+  renderSizeChips(); renderShapes(); SH.drawShapeScan('shapeScan', D.shapeScan);
 
   // ---------- theme changes ----------
-  function redrawAll() { CHARTS.forEach(drawScanChart); drawGravity('exGravity', EX.runs); drawGravity('shapeGravity', SIZES[sizeIdx].runs); drawShapeScan(); }
-  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', redrawAll);
-  new MutationObserver(redrawAll).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  SH.onThemeChange(() => {
+    scan.redraw(); SH.drawGravity('exGravity', EX.runs); SH.drawGravity('shapeGravity', SIZES[sizeIdx].runs); SH.drawShapeScan('shapeScan', D.shapeScan);
+  });
 })();
 </script>
 </body>
