@@ -30,7 +30,7 @@ MODEL_FILES = ["absorption.py", "connection.py", "emission.py", "gravity.py", "h
                "geometry.py"]
 import webapi
 from helpers import ShapeType
-from webapi import QUANTITIES, computeHabitats, getValue, flags, results, runResult, scanLimits
+from webapi import QUANTITIES, computeHabitats, getValue, flags, results, runResult, scanLimits, scanSeries
 
 # The defaults that set the scale of all results. The results page lists them as its key assumptions.
 KEY_PARAMETERS = ["volumePerPerson", "powerPerPerson", "interiorMassPerPerson", "hullSurfaceDensity", "maxGravity",
@@ -211,23 +211,10 @@ def buildScan(cls, params, numberOfModels=None):
         step = len(pops) / numberOfModels
         pops = [pops[int(i * step)] for i in range(numberOfModels)] + [pops[-1]]
     habs = computeHabitats(inp, pops, skipErrors=True)
-    series = {key: [] for key, *_ in QUANTITIES}
-    flagSeries = {"coolingPossible": [], "completeLighting": [], "naturalCooling": []}
-    for h in habs:
-        if h is None:
-            for key in series:
-                series[key].append(None)
-            for key in flagSeries:
-                flagSeries[key].append(None)
-            continue
-        r = results(h)
-        for key in series:
-            series[key].append(r[key])
-        f, _ = flags(h)
-        for key in flagSeries:
-            flagSeries[key].append(f[key])
-    return {"className": cls.__name__, "shape": inp.shapeType.name, "overrides": overrides(inp, params),
-            "series": series, "flags": flagSeries, "limits": scanLimits(habs)}
+    out = {"className": cls.__name__, "shape": inp.shapeType.name, "overrides": overrides(inp, params)}
+    out.update(scanSeries(habs))
+    out["limits"] = scanLimits(habs)
+    return out
 
 
 def buildShapeScan(cls, params, numberOfModels):

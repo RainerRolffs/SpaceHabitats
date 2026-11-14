@@ -41,8 +41,8 @@ body.workbench { height: 100vh; height: 100dvh; display: grid; grid-template-row
 .form-pane { overflow-y: auto; background: var(--surface); border-right: 1px solid var(--line); min-height: 0; }
 .form-backdrop { display: none; }
 .right-pane { display: grid; grid-template-rows: var(--view-h, 46%) 7px minmax(0, 1fr); min-height: 0; min-width: 0; }
-.right-pane.max-view { grid-template-rows: minmax(0, 1fr) 0 0; }
-.right-pane.max-results { grid-template-rows: 0 0 minmax(0, 1fr); }
+/* expanded: the other part and the divider are not displayed, so the one part left has the one row */
+.right-pane.max-view, .right-pane.max-results { grid-template-rows: minmax(0, 1fr); }
 .max-view .result-part, .max-view .divider, .max-results .view-part, .max-results .divider { display: none; }
 .view-part { position: relative; background: var(--plate); min-height: 0; overflow: hidden; }
 .view-part img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
@@ -94,6 +94,22 @@ body.workbench { height: 100vh; height: 100dvh; display: grid; grid-template-row
 }
 .result-filter input { max-width: 320px; background: var(--surface); }
 .tab-panel.gravity .plot { height: 300px; background: var(--surface); border: 1px solid var(--line); }
+
+/* ---------- size scan ---------- */
+.scan-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 22px; margin-bottom: 8px; font-family: var(--font-ui); font-size: .84rem; color: var(--ink-2); }
+.scan-tools .chips { font-size: .8rem; }
+.scan-range { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.scan-range input { width: 76px; font-family: var(--font-mono); font-size: .8rem; text-align: right; padding: 3px 6px; border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink); }
+.scan-range input.count { width: 50px; }
+.scan-range input.invalid { border-color: var(--warn); }
+.scan-status { font-family: var(--font-ui); font-size: .84rem; color: var(--ink-2); margin-bottom: 12px; }
+.scan-status.error { color: var(--warn); }
+.scan-charts { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.max-results .scan-charts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.scan-charts .figure { margin-bottom: 0; padding: 14px 14px 6px; }
+.scan-charts .plot { height: 340px; }
+.scan-charts .figure .caption { font-size: .84rem; }
+.tab-panel.scan h3 { font-size: 1rem; margin: 22px 0 6px; }
 
 /* ---------- parameter form ---------- */
 .form-tools { position: sticky; top: 0; z-index: 2; display: grid; gap: 8px; padding: 10px 14px; background: var(--surface); border-bottom: 1px solid var(--line); }

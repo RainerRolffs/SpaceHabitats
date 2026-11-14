@@ -6,6 +6,14 @@
 //   geometry, params, resolution, ground -> the result of webapi.geometry(...), plus ms. The positions and indices of
 //                                          its parts are a Float32Array and a Uint32Array (null for a line), whose
 //                                          buffers are transferred to the page, not copied.
+//   scan, params, populations, chunk    -> a size scan in pieces (webapi.Scan). The first piece has `chunk` sizes, the
+//                                          later ones as many as take about PIECE_MS, because large habitats take
+//                                          a hundred times longer than small ones. Before the answer come events
+//                                          {id, progress: true, partial}: first the info of the scan, then one
+//                                          piece each. The answer is the last piece, plus ms, or {cancelled: true}.
+//   cancel-scan                         -> no answer. The running scan ends as cancelled.
+// A running Python call cannot be interrupted. So a scan gives way between two pieces: other requests are answered
+// then, and a scan that was cancelled or replaced by a newer one stops.
 // The model files are the copies in docs/py/, listed in manifest.json, which docs/build.py writes.
 // numpy, which only the geometry needs, is loaded after the model is ready, so the first results do not wait for it.
 import { loadPyodide } from 'https://cdn.jsdelivr.net/pyodide/v314.0.7/full/pyodide.mjs';
@@ -19,7 +27,7 @@ async function fetchText(url, options) {
   return response.text();
 }
 
-let pyodide = null, compute = null, geometry = null;
+let pyodide = null, compute = null, geometry = null, scanStart = null, scanStep = null;
 
 async function start() {
   const t0 = performance.now();
@@ -49,9 +57,25 @@ def _geometry(text, resolution, ground):
         arrays.append(part.pop("positions"))
         arrays.append(part.pop("indices"))
     return json.dumps(scene), arrays
+
+_scan = None
+
+def _scan_start(text, populations):
+    global _scan
+    _scan = None
+    try:
+        _scan = webapi.Scan(json.loads(text), json.loads(populations))
+        return json.dumps(_scan.info())
+    except Exception as e:
+        return json.dumps({"ok": False, "error": webapi.errorInfo(e)})
+
+def _scan_step(count):
+    return json.dumps(_scan.step(count))
 `);
   compute = pyodide.globals.get('_compute');
   geometry = pyodide.globals.get('_geometry');
+  scanStart = pyodide.globals.get('_scan_start');
+  scanStep = pyodide.globals.get('_scan_step');
   return { startMs: Math.round(performance.now() - t0), modelHash: manifest.hash, pyodide: pyodide.version };
 }
 
@@ -93,6 +117,30 @@ function computeGeometry(params, resolution, ground) {
   }
 }
 
+// The scan that is running: a newer scan or cancel-scan changes it, and the loop of the older one stops.
+const PIECE_MS = 150, MAX_PIECE = 50;
+let scanId = null;
+async function runScan(id, params, populations, chunk) {
+  const t0 = performance.now();
+  scanId = id;
+  const info = JSON.parse(scanStart(JSON.stringify(params), JSON.stringify(populations)));
+  if (!info.ok) return info;
+  self.postMessage({ id, progress: true, partial: info });
+  let count = chunk || 10;
+  for (;;) {
+    const t = performance.now();
+    const piece = JSON.parse(scanStep(count));
+    count = Math.max(1, Math.min(MAX_PIECE, Math.round(count * PIECE_MS / Math.max(1, performance.now() - t))));
+    if (piece.done) {
+      piece.ms = performance.now() - t0;
+      return piece;
+    }
+    self.postMessage({ id, progress: true, partial: piece });
+    await new Promise(resolve => setTimeout(resolve, 0));   // requests that arrived in the meantime run now
+    if (scanId !== id) return { cancelled: true };
+  }
+}
+
 self.onmessage = async event => {
   const { id, type, params } = event.data;
   try {
@@ -104,6 +152,10 @@ self.onmessage = async event => {
       const result = JSON.parse(compute(JSON.stringify(params)));
       result.ms = performance.now() - t0;
       self.postMessage({ id, ok: true, result });
+    } else if (type === 'scan') {
+      self.postMessage({ id, ok: true, result: await runScan(id, params, event.data.populations, event.data.chunk) });
+    } else if (type === 'cancel-scan') {
+      scanId = null;
     } else if (type === 'numpy') {
       await numpyLoaded;
       self.postMessage({ id, ok: true, result: {} });

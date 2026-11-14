@@ -210,12 +210,18 @@ def scanLimits(habs):
 
 
 # ---------------------------------------------------------------- model runs
-def computeHabitats(inp, pops, skipErrors=False):
+def hullPowerPerSurface(inp, pop):
+    """The power the hull transmits per surface, which main.computeSizes takes from the first size for all sizes."""
+    tempShape = Shape(inp, pop * inp.volumePerPerson)
+    return HullTransfer(inp, tempShape.crossSection / tempShape.hullSurface).powerPerSurface
+
+
+def computeHabitats(inp, pops, skipErrors=False, hullPower=None):
     """The habitats of one input for a list of populations, computed like main.computeSizes.
-    With skipErrors, a size the model cannot compute (e.g. "Dumbbell too asymmetric") gives None instead of an exception."""
+    With skipErrors, a size the model cannot compute (e.g. "Dumbbell too asymmetric") gives None instead of an exception.
+    hullPower: the result of hullPowerPerSurface, if pops is only a part of the sizes of a scan."""
     try:
-        tempShape = Shape(inp, pops[0] * inp.volumePerPerson)
-        hullPowerPerSurface = HullTransfer(inp, tempShape.crossSection / tempShape.hullSurface).powerPerSurface
+        hullPowerPerSurface_ = hullPower if hullPower is not None else hullPowerPerSurface(inp, pops[0])
     except Exception:
         if not skipErrors:
             raise
@@ -225,15 +231,39 @@ def computeHabitats(inp, pops, skipErrors=False):
         power = pop * inp.powerPerPerson
         try:
             if inp.isFrictionOptimized:
-                habs.append(optimizer.getOptimizedResult(inp, power, hullPowerPerSurface))
+                habs.append(optimizer.getOptimizedResult(inp, power, hullPowerPerSurface_))
             else:
                 habs.append(Habitat(inp, power, inp.absorptionFrictionFraction, inp.connectionFrictionFraction,
-                                    inp.emissionFrictionFraction, hullPowerPerSurface))
+                                    inp.emissionFrictionFraction, hullPowerPerSurface_))
         except Exception:
             if not skipErrors:
                 raise
             habs.append(None)
     return habs
+
+
+SCAN_FLAGS = ("coolingPossible", "completeLighting", "naturalCooling")
+
+
+def scanSeries(habs):
+    """What the charts of a size scan need: {"series": {quantity key: [one value per habitat]}, "flags": {flag: [...]}}.
+    A size the model could not compute (None) gives None in every list."""
+    series = {key: [] for key, *_ in QUANTITIES}
+    flagSeries = {key: [] for key in SCAN_FLAGS}
+    for h in habs:
+        if h is None:
+            for key in series:
+                series[key].append(None)
+            for key in flagSeries:
+                flagSeries[key].append(None)
+            continue
+        r = results(h)
+        for key in series:
+            series[key].append(r[key])
+        f, _ = flags(h)
+        for key in flagSeries:
+            flagSeries[key].append(f[key])
+    return {"series": series, "flags": flagSeries}
 
 
 # ---------------------------------------------------------------- parameters
@@ -429,6 +459,60 @@ def geometry(params, resolution=96, ground=None):
                           "color": list(part.color), "opacity": part.opacity, "corotating": part.corotating,
                           "helper": part.helper, "dashed": part.dashed})
         return {"ok": True, "parts": parts, "triangles": triangles, "key": geometryKey(hab, inp)}
+    except Exception as e:
+        return {"ok": False, "error": errorInfo(e)}
+
+
+MAX_SCAN_SIZES = 1000
+
+
+class Scan:
+    """A size scan of one input in pieces, so that whoever runs it can do other things in between:
+    the playground's worker answers other requests between two pieces and drops a scan that is no longer wanted.
+    The pieces together are exactly what computeHabitats gives for all populations at once.
+
+    scan = Scan(params, populations)    raises what make_input and the shape raise; the parameter population is not used
+    scan.info()                         {"ok": True, "total", "range": {"population" | "habPower" | "habVolume": [min, max]}}
+    scan.step(count)                    computes the next sizes and returns
+        {"ok": True, "start": index of the first new size, "computed", "total", "done",
+         "series", "flags": of the new sizes, as scanSeries gives them, "limits": scanLimits of all sizes so far}
+    """
+
+    def __init__(self, params, populations):
+        self.inp = make_input(params)
+        checkInput(self.inp)
+        try:
+            self.populations = sorted(float(p) for p in populations)
+        except (TypeError, ValueError):
+            raise ParameterError("population", "The sizes of the scan must be numbers")
+        if not 1 <= len(self.populations) <= MAX_SCAN_SIZES:
+            raise ParameterError("population", "A scan has between 1 and %d sizes" % MAX_SCAN_SIZES)
+        if not all(0 < p < float("inf") for p in self.populations):
+            raise ParameterError("population", "The sizes of the scan must be positive")
+        self.hullPower = hullPowerPerSurface(self.inp, self.populations[0])
+        self.habs = []
+
+    def info(self):
+        lo, hi = self.populations[0], self.populations[-1]
+        return {"ok": True, "total": len(self.populations),
+                "range": {"population": [lo, hi], "habPower": [lo * self.inp.powerPerPerson, hi * self.inp.powerPerPerson],
+                          "habVolume": [lo * self.inp.volumePerPerson, hi * self.inp.volumePerPerson]}}
+
+    def step(self, count):
+        start = len(self.habs)
+        new = computeHabitats(self.inp, self.populations[start:start + max(1, int(count))], skipErrors=True, hullPower=self.hullPower)
+        self.habs += new
+        out = {"ok": True, "start": start, "computed": len(self.habs), "total": len(self.populations),
+               "done": len(self.habs) >= len(self.populations)}
+        out.update(scanSeries(new))
+        out["limits"] = scanLimits(self.habs)
+        return out
+
+
+def scan_chunk(params, populations):
+    """A size scan in one piece: Scan(params, populations).step(all). Never raises, like compute()."""
+    try:
+        return Scan(params, populations).step(len(populations))
     except Exception as e:
         return {"ok": False, "error": errorInfo(e)}
 

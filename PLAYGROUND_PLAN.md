@@ -1,7 +1,7 @@
 # Website, playground and flight mode: implementation plan
 
-Status: milestones 0 (2026-11-13), 1, 2 and 3 (2026-11-14) are built, on the branch `playground`.
-Milestones 4 to 8 are open. Written 2026-11-12. Revised the same day: three
+Status: milestones 0 (2026-11-13), 1, 2, 3 and 4 (2026-11-14) are built, on the branch `playground`.
+Milestones 5 to 8 are open. Written 2026-11-12. Revised the same day: three
 separate pages with a start page, a workbench layout for the playground, and flight
 as an overlay. Revised 2026-11-13: the results page is shortened.
 
@@ -348,6 +348,7 @@ SpaceHabitats/
       form.js              new   builds the form from data.js, search, change marks, URL state
       results.js           new   result table, flags, warnings
       charts.js            new   Plotly charts, shared with results.html
+      scan.js              new   the Size scan tab: sizes, live scan in pieces, comparison
       viewer.js            new   three.js scene, materials, orbit mode, scale bar
       flightcore.js        new   pure physics and frame conversions
       flight.js            new   flight overlay, input handling, camera, time warp
@@ -722,6 +723,47 @@ How the build differs from the text above:
 
 Acceptance: with default parameters the scan charts match the results page. Changing a
 parameter during a scan restarts it within one chunk.
+
+Built on 2026-11-14. How it was checked:
+
+- The scan was run in the browser for the 500 sizes of the results page. All 40,000
+  values agree with the stored ones within 0.08 %, which is the rounding of the stored
+  populations to five digits, and the eleven limits are the same.
+- A test computes scans in pieces of different lengths and at once: series, flags and
+  limits are identical. `docs/build.py` now takes its series from the same function, and
+  `data.js` did not change apart from the model hash.
+- A newer scan ended the running one after 32 ms, a cancel after 12 ms, and a single
+  habitat asked for during a scan was answered after 28 ms.
+- The default scan of 100 sizes takes 0.5 to 1.9 s in the browser, 500 sizes about 11 s.
+- Through the page: the scan starts with the tab, also from the link of the results
+  page. `population` only moves the marker, any other parameter starts the scan again,
+  leaving the tab cancels it. Comparison lines, range form, size axis and both layouts
+  (one column, two abreast when expanded) work.
+- At 375 px width the tab fits without sideways scrolling.
+- Not checked: Firefox and Safari.
+
+How the build differs from the text above and from 5.2 and 5.4:
+
+- The scan is live, as the milestone is named: it runs when the tab is opened and again
+  whenever a parameter changes while the tab is shown. "Run scan" applies other sizes.
+- `webapi.Scan` holds a scan between its pieces: `Scan(params, populations)`, `info()`,
+  `step(count)`. Each piece carries the limits of all sizes so far, so `scanLimits` is
+  used unchanged. `scan_chunk(params, populations)` is the whole scan in one piece.
+  All pieces use the hull power of the first size, as `main.computeSizes` does, so the
+  pieces are exactly the scan computed at once.
+- Pieces are sized by time, not by a count of 10: the first has 10 sizes, later ones as
+  many as take about 150 ms, at most 50. The largest habitats take a hundred times
+  longer than the smallest, and ten of them took 1.2 s.
+- The page draws the pieces that arrive while it is drawing together, because drawing
+  six charts takes longer than computing a piece.
+- The comparison of item 6 is a button, "Keep for comparison", not the previous scan:
+  with a live scan the previous one would be that of the last keystroke.
+- The sizes of the scan are not part of the link.
+- `charts.js` gained what the tab needs, with no change for the results page: a marker
+  line, faint reference curves, a fixed size axis, and the list of limits
+  (`SH.limitItems`), which the results page now uses too.
+- Found on the way, a fault of milestone 1: "Expand" on the result part left it 32 px
+  high. Fixed in `playground.css`.
 
 ### Milestone 5: flight core. Size S
 

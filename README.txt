@@ -34,7 +34,7 @@ Website (directory docs):
 
 - docs/index.html is the start page, with the overview and the papers. docs/results.html shows the results of the predefined input sets.
 
-- docs/playground.html runs the model in the browser: open a predefined habitat, change any parameter, see the results and the habitat in 3D. It uses the copies of the model in docs/py, which the build writes, and it has to be opened through a web server (see below), not as a file.
+- docs/playground.html runs the model in the browser: open a predefined habitat, change any parameter, see the results, the habitat in 3D and its scaling over size. It uses the copies of the model in docs/py, which the build writes, and it has to be opened through a web server (see below), not as a file.
 
 - The numbers and sketches of the results page come from the model. They are rebuilt (docs/data.js, docs/sketches and docs/py, about one minute) with
 	python docs/build.py

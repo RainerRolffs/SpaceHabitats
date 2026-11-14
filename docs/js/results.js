@@ -1,13 +1,16 @@
-// The result tabs of the playground: Summary, Results and Gravity for one habitat.
+// The result tabs of the playground: Summary, Results and Gravity for one habitat, and the empty panel of the
+// Size scan tab, which scan.js fills.
 //   const results = createResults(host, quantities, onTab);
 //   results.show(result, {name, stale, note})   result: {results, flags, reports, gravity} as webapi.compute returns it
-//   results.setTab('summary' | 'results' | 'gravity')
+//   results.setTab('summary' | 'results' | 'gravity' | 'scan')
+//   results.panel(id)                           the element of a tab panel
+//   loadPlotly()                                loads the chart library once; a promise
 const { el, fmt } = window.SH;
 
 const PLOTLY_URL = 'https://cdnjs.cloudflare.com/ajax/libs/plotly.js/3.1.0/plotly.min.js';
 let plotly = null;
-// Plotly is large and only the Gravity tab needs it, so it is loaded when that tab is first opened.
-function loadPlotly() {
+// Plotly is large and only the tabs with charts need it, so it is loaded when one of them is first opened.
+export function loadPlotly() {
   if (!plotly) {
     plotly = new Promise((resolve, reject) => {
       const s = document.createElement('script');
@@ -21,7 +24,7 @@ function loadPlotly() {
 }
 
 export function createResults(host, quantities, onTab) {
-  const TABS = [['summary', 'Summary'], ['results', 'Results'], ['gravity', 'Gravity']];
+  const TABS = [['summary', 'Summary'], ['results', 'Results'], ['gravity', 'Gravity'], ['scan', 'Size scan']];
   let tab = 'summary', current = null, currentName = '';
 
   const tablist = el('div', { class: 'tabs', role: 'tablist' });
@@ -117,6 +120,7 @@ export function createResults(host, quantities, onTab) {
       }
       drawGravity();
     },
+    panel: id => panels[id],
     get tab() { return tab; }
   };
   api.setTab('summary');

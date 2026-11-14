@@ -183,5 +183,79 @@ class TestComputeHabitats(unittest.TestCase):
             webapi.computeHabitats(inp, [1, 100])
 
 
+class TestScan(unittest.TestCase):
+    """The size scan of the playground comes in pieces. Together they must be the scan computed at once."""
+
+    POPULATIONS = DefaultInput.population[::10] + [DefaultInput.population[-1]]   # 51 sizes over the whole default range
+
+    def whole(self, params):
+        inp = webapi.make_input(params)
+        habs = webapi.computeHabitats(inp, self.POPULATIONS, skipErrors=True)
+        return webapi.scanSeries(habs), webapi.scanLimits(habs)
+
+    def test_pieces_equal_the_whole(self):
+        for params in [{}, {"shapeType": "Torus", "powerPerPerson": 2e4}, {"isFrictionOptimized": False}]:
+            with self.subTest(params):
+                whole, limits = self.whole(params)
+                scan = webapi.Scan(params, self.POPULATIONS)
+                series = {key: [] for key in whole["series"]}
+                flags = {key: [] for key in whole["flags"]}
+                count, pieces = 1, 0
+                while True:
+                    piece = scan.step(count)
+                    self.assertEqual(piece["start"], len(series["population"]))
+                    for key in series:
+                        series[key] += piece["series"][key]
+                    for key in flags:
+                        flags[key] += piece["flags"][key]
+                    self.assertEqual(piece["computed"], len(series["population"]))
+                    pieces += 1
+                    count += 3   # pieces of different lengths
+                    if piece["done"]:
+                        break
+                self.assertGreater(pieces, 3)
+                self.assertEqual(series, whole["series"])
+                self.assertEqual(flags, whole["flags"])
+                self.assertEqual(piece["limits"], limits)
+                self.assertEqual(piece["total"], len(self.POPULATIONS))
+
+    def test_scan_chunk(self):
+        whole, limits = self.whole({})
+        chunk = webapi.scan_chunk({}, self.POPULATIONS)
+        self.assertTrue(chunk["ok"] and chunk["done"])
+        self.assertEqual(chunk["series"], whole["series"])
+        self.assertEqual(chunk["limits"], limits)
+        self.assertGreater(len(limits), 5)
+        json.dumps(chunk)   # plain data
+
+    def test_sizes_are_sorted_and_population_is_ignored(self):
+        a = webapi.scan_chunk({"population": 5}, [100, 1, 10])
+        b = webapi.scan_chunk({"population": 7e6}, [1, 10, 100])
+        self.assertEqual(a["series"]["population"], [1, 10, 100])
+        self.assertEqual(a["series"], b["series"])
+
+    def test_info(self):
+        info = webapi.Scan({"powerPerPerson": 2e4}, [1, 10, 100]).info()
+        self.assertEqual(info["total"], 3)
+        self.assertEqual(info["range"], {"population": [1, 100], "habPower": [2e4, 2e6], "habVolume": [1600, 160000]})
+
+    def test_a_size_without_solution_gives_none(self):
+        # like the scan of the results page: the model fails for a size, the scan goes on
+        inp = webapi.make_input({})
+        series = webapi.scanSeries([None, webapi.computeHabitats(inp, [100])[0]])
+        self.assertIsNone(series["series"]["totalMass"][0])
+        self.assertIsNone(series["flags"]["coolingPossible"][0])
+        self.assertIsNotNone(series["series"]["totalMass"][1])
+
+    def test_errors_are_returned(self):
+        error = webapi.scan_chunk({"shapeType": "Dumbbell", "dumbbellMajorToMinorRadius": 10}, [1, 10])["error"]
+        self.assertEqual(error["parameterHint"], "dumbbellMajorToMinorRadius")
+        for populations in [[], [1, -1], [0], "ab", None, list(range(1, webapi.MAX_SCAN_SIZES + 2))]:
+            result = webapi.scan_chunk({}, populations)
+            self.assertFalse(result["ok"], populations)
+            self.assertTrue(result["error"]["message"])
+        self.assertFalse(webapi.scan_chunk({"hullDensity": "x"}, [1])["ok"])
+
+
 if __name__ == '__main__':
     unittest.main()

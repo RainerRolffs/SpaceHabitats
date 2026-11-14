@@ -76,7 +76,7 @@
   <h3 style="margin:32px 0 12px">Where the cylinder reaches its limits</h3>
   <p class="prose small muted" style="margin-bottom:14px">The smallest size in the scan at which each condition first holds.</p>
   <ul class="limits" id="limits"></ul>
-  <p class="more-link"><a href="playground.html#preset=default">Try other parameters</a> in the playground.</p>
+  <p class="more-link"><a href="playground.html#preset=default&amp;tab=scan">Try other parameters</a> in the playground: it computes this scan for any input.</p>
 </section>
 
 <section class="block" id="examples">
@@ -226,17 +226,7 @@
     scan.setX(b.dataset.x);
   }));
 
-  // limits
-  (function limits() {
-    const KIND = { above: 'from this size up', below: 'below this size', at: 'at this size' };
-    $('#limits').replaceChildren(...D.scan.limits.map(l => el('li', {}, [
-      el('div', { class: 'what' }, [el('span', { text: l.label }), l.report ? el('small', { text: l.report }) : el('small', { class: 'kind', text: KIND[l.kind] })]),
-      el('div', { class: 'where' }, [
-        el('b', { html: fmtPop(l.population) + ' people' }),
-        el('span', { html: fmt(l.volume, 2) + ' m³ · ' + fmt(l.power, 2) + ' W' })
-      ])
-    ])));
-  })();
+  $('#limits').replaceChildren(...SH.limitItems(D.scan.limits));
 
   // ---------- run cards ----------
   const { FLAG_LABELS } = SH;

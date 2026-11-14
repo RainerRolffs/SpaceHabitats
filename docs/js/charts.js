@@ -156,25 +156,43 @@ window.SH = (function () {
         'Main components': [['interiorMass', 'Interior', 5], ['hullMass', 'Hull', 7], ['totalCoolingMass', 'Cooling', 0], ['totalStructuralMass', 'Structural', 1], ['totalMass', 'Total habitat', 6, 'dot']]
       } }
   ];
+  // A series may hold fewer sizes than the scan will have, or none yet: a scan in the playground arrives in pieces.
   function scanTraces(series, chart, groupName, xKey, t) {
-    const xs = series[xKey];
+    const xs = series[xKey] || [], per = series[chart.per] || [];
     return chart.groups[groupName].map(([key, label, slot, dash]) => ({
-      x: xs, y: series[key].map((v, i) => (v === null || series[chart.per][i] === null) ? null : v / series[chart.per][i]),
+      x: xs, y: (series[key] || []).map((v, i) => (v === null || per[i] === null || per[i] === undefined) ? null : v / per[i]),
       name: label, mode: 'lines', line: { width: 2, dash: dash || 'solid', color: color(slot, t) },
       hovertemplate: '%{y:.3~e}', connectgaps: false
     }));
   }
   // Builds the six scaling charts inside host, each with chips for its series groups.
   // series: {quantity key: [values per size]}. Options: xKey (size axis), idPrefix (ids of the plot elements).
-  // Returns {setX(xKey), setSeries(series), redraw()}.
+  // Returns {setX(xKey), setSeries(series), redraw(), and for the playground:
+  //   setMarker(point)      a vertical line at one habitat: {habPower, habVolume, population}, or null
+  //   setReference(series)  the curves of another scan as faint lines behind, or null
+  //   setRange(range)       fixes the size axis: {habPower: [min, max], habVolume: ..., population: ...}, or null
+  //   set({series, range})  both at once, with one drawing}
   function scanCharts(host, series, opts) {
     opts = opts || {};
     const prefix = opts.idPrefix || 'plot-';
     const group = {};
     let xKey = opts.xKey || 'habPower';
+    let marker = null, reference = null, range = null;
     function draw(chart) {
       const t = tokens();
-      Plotly.react(prefix + chart.id, scanTraces(series, chart, group[chart.id], xKey, t), layout(t, X_TITLES[xKey], chart.y), CONFIG);
+      let traces = scanTraces(series, chart, group[chart.id], xKey, t);
+      if (reference) {
+        const faint = scanTraces(reference, chart, group[chart.id], xKey, t);
+        for (const trace of faint) Object.assign(trace, { opacity: 0.35, showlegend: false, hoverinfo: 'skip', hovertemplate: undefined });
+        traces = faint.concat(traces);
+      }
+      const lay = layout(t, X_TITLES[xKey], chart.y);
+      if (range && range[xKey]) lay.xaxis.range = range[xKey].map(Math.log10);
+      if (marker && marker[xKey] > 0) {
+        lay.shapes = [{ type: 'line', xref: 'x', yref: 'paper', x0: marker[xKey], x1: marker[xKey], y0: 0, y1: 1,
+                        line: { color: t.ink3, width: 1.5, dash: 'dash' } }];
+      }
+      Plotly.react(prefix + chart.id, traces, lay, CONFIG);
     }
     for (const chart of SCAN_CHARTS) {
       const names = Object.keys(chart.groups);
@@ -202,8 +220,24 @@ window.SH = (function () {
     return {
       redraw,
       setX(key) { xKey = key; redraw(); },
-      setSeries(s) { series = s; redraw(); }
+      setSeries(s) { series = s; redraw(); },
+      setMarker(point) { marker = point; redraw(); },
+      setReference(s) { reference = s; redraw(); },
+      setRange(r) { range = r; redraw(); },
+      set(values) { series = values.series; range = values.range; redraw(); }
     };
+  }
+
+  // The limits of a size scan (webapi.scanLimits) as list items for a <ul class="limits">.
+  const LIMIT_KIND = { above: 'from this size up', below: 'below this size', at: 'at this size' };
+  function limitItems(limits) {
+    return limits.map(l => el('li', {}, [
+      el('div', { class: 'what' }, [el('span', { text: l.label }), l.report ? el('small', { text: l.report }) : el('small', { class: 'kind', text: LIMIT_KIND[l.kind] })]),
+      el('div', { class: 'where' }, [
+        el('b', { html: fmtPop(l.population) + ' people' }),
+        el('span', { html: fmt(l.volume, 2) + ' m³ · ' + fmt(l.power, 2) + ' W' })
+      ])
+    ]));
   }
 
   // ---------- gravity distribution ----------
@@ -237,5 +271,5 @@ window.SH = (function () {
   }
 
   return { $, el, fmt, fmtPop, shapeName, FLAG_LABELS, pills, keyNumbers, tokens, color, onThemeChange, axis, layout, CONFIG,
-           X_TITLES, SCAN_CHARTS, scanTraces, scanCharts, drawGravity, drawShapeScan };
+           X_TITLES, SCAN_CHARTS, scanTraces, scanCharts, limitItems, drawGravity, drawShapeScan };
 })();

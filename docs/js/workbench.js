@@ -5,6 +5,7 @@ import { createModel } from './model-client.js';
 import { createForm, formatValue, parseValue } from './form.js';
 import { createPicker } from './picker.js';
 import { createResults } from './results.js';
+import { createScan } from './scan.js';
 
 const D = window.SH_DATA;
 const { $, el } = window.SH;
@@ -43,7 +44,7 @@ const changedNames = () => D.params.map(p => p.name).filter(n => state.values[n]
 const statusEl = $('#status');
 const form = createForm($('#formHost'), D.params, (name, value) => { state.values[name] = value; changed(); });
 form.onChangedOnly = () => writeUrl();
-const results = createResults($('#resultHost'), D.quantities, tab => { state.tab = tab; writeUrl(); });
+const results = createResults($('#resultHost'), D.quantities, tab => { state.tab = tab; writeUrl(); scan.setActive(tab === 'scan'); });
 const picker = createPicker($('#picker'), presets, preset => openPreset(preset, null, true));
 const model = createModel((s, detail) => {
   if (s === 'loading') setStatus('loading', 'Loading the model…', 'Python and the model are loaded into your browser, about 12 MB the first time.');
@@ -54,6 +55,10 @@ const model = createModel((s, detail) => {
   }
   if (s === 'failed') { state.modelReady = false; setStatus('failed', detail.message); showStale('The model is not available, so these results are not updated.'); }
 });
+
+// the size scan starts with the sizes of the scan on the results page, but fewer of them
+const SCAN_SIZES = D.scan.series.population;
+const scan = createScan(results.panel('scan'), model, { min: SCAN_SIZES[0], max: SCAN_SIZES[SCAN_SIZES.length - 1], count: 100 });
 
 function setStatus(kind, text, title) {
   statusEl.className = 'state-status ' + kind;
@@ -67,6 +72,7 @@ function show(result, name, options) {
   state.shown = result;
   state.shownName = name;
   results.show(result, Object.assign({ name }, options));
+  scan.setMarker(result.results);
 }
 function showStale(note) {
   if (state.shown) results.show(state.shown, { name: state.shownName, stale: true, note });
@@ -93,6 +99,7 @@ async function compute() {
       show(result, name);
       setStatus('ready', 'Model ready · ' + (result.ms < 10 ? result.ms.toFixed(1) : Math.round(result.ms)) + ' ms');
       state.computed = { values, key: result.scene.geometryKey };
+      scan.setParams(values);
       view.stale = false;
       updateView();
     } else {
@@ -228,7 +235,7 @@ function openPreset(preset, values, undo) {
   }
 }
 
-// ---------- URL state: #preset=M.3&population=50000&changed=1&tab=results ----------
+// ---------- URL state: #preset=M.3&population=50000&changed=1&tab=scan ----------
 let written = null;
 function writeUrl() {
   const q = new URLSearchParams();
@@ -251,6 +258,7 @@ function readUrl() {
   state.tab = q.get('tab') || 'summary';
   results.setTab(state.tab);
   state.tab = results.tab;
+  scan.setActive(state.tab === 'scan');
   form.setChangedOnly(q.get('changed') === '1');
   openPreset(preset, values, false);
   if (q.get('preset') && preset.id !== q.get('preset')) toast('The link names a model that does not exist: ' + q.get('preset') + '. Opened ' + preset.name + ' instead.');
