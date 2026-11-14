@@ -1,7 +1,7 @@
 # Website, playground and flight mode: implementation plan
 
-Status: milestones 0 (2026-11-13) and 1 (2026-11-14) are built, on the branch `playground`.
-Milestones 2 to 8 are open. Written 2026-11-12. Revised the same day: three
+Status: milestones 0 (2026-11-13), 1 and 2 (2026-11-14) are built, on the branch `playground`.
+Milestones 3 to 8 are open. Written 2026-11-12. Revised the same day: three
 separate pages with a start page, a workbench layout for the playground, and flight
 as an overlay. Revised 2026-11-13: the results page is shortened.
 
@@ -591,6 +591,39 @@ How the build differs from the text above:
 
 Acceptance: `python main.py --input Examples` shows the same sketches as before the
 refactor. Compare against the images in `docs/sketches/`.
+
+Built on 2026-11-14. How it was checked:
+
+- Every `plot_surface` and `plot` call of the sketch was recorded before and after the
+  refactor, for the 7 shapes in all 3 ground modes with mock sizes and for the 29
+  predefined models: 57 cases, 604 calls. Arrays, colours, axis limits and labels are
+  identical.
+- `docs/build.py` rendered all 28 sketch images again through the new code. The files
+  did not change by a single byte.
+- At resolution 96 the predefined models need at most 33,000 triangles with the hull,
+  131,000 with flat floors and 244,000 with the spiral. The slowest scene tried, 2.5e13
+  people with flat floors, takes 0.9 s in native Python.
+
+How the build differs from the text above and from 5.3:
+
+- `webapi.geometry` returns `{ok, parts, triangles}` or an error object, like
+  `compute`, instead of a bare list. It never raises.
+- A part has two more fields: `group` (hull, floors, mirror, pv, radiator, cable,
+  helper), which is what a viewer shows or hides together, and `dashed` for lines.
+- Hull pieces have their own names: `hull_rim`, `hull_bottom`, `hull_top`,
+  `hull_tube`, `hull_sphere` and so on, each with `_lit` and `_pv` for the two other
+  colours. All flat floors come as the one part `floors`, because a large habitat has
+  hundreds of them.
+- The three hull colours share every surface cell by cell, so no gaps open between
+  them. Dropping every triangle with a masked vertex, as 5.3 says, left a gap one cell
+  wide at this resolution. That rule still applies where a surface is cut by the hull.
+- Flat floors, and the rounded ends of a tube, are not a masked full circle at viewer
+  resolution: on thin shapes they vanished. Each floor is sampled only where it lies
+  inside the hull, exactly as wide as the hull there, with two triangles per segment.
+  If thousands of floors exceed the budget, floors are left out, never the outermost.
+- The split of mirrors and photovoltaics at the co-rotation limit puts a grid line at
+  that radius, so its edge is exact. For the half tube shape it follows the cells.
+- `geometry.py` is not yet copied into `docs/py/`. That is item 1 of milestone 3.
 
 ### Milestone 3: three.js viewer. Size M
 

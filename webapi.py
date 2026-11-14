@@ -370,6 +370,62 @@ def errorInfo(e):
     return {"type": type(e).__name__, "message": message, "parameterHint": hint}
 
 
+def makeGeometry(inp, hab, resolution=None, ground=None, split=True):
+    """The geometry.Geometry of a computed habitat. numpy is only imported here, so compute() works without it."""
+    from geometry import Geometry
+    splitRadius = inp.maxCollectionToCoRotRadius * hab.structure.coRotationalRadius if split else None
+    return Geometry(shape=hab.shape, light_radius=hab.lightRadius, collection_radius=hab.collectionRadius,
+                    emission_radius=hab.emission.emissionRadius, emission_length=hab.connection.emissionLength,
+                    corot_limit=hab.structure.coRotationalRadius, groundRadii=hab.gravity.groundRadii,
+                    resolution=resolution, ground=ground, split_radius=splitRadius)
+
+
+def geometry(params, resolution=96, ground=None):
+    """The habitat as triangle meshes and lines for a 3D view. Never raises, like compute().
+    resolution: segments around a full circle. ground: a member name of PlotHullGroundType, or None for the parameter plotHullGround.
+    Returns {"ok": True, "parts": [...], "triangles": total} with one dict per part:
+      name, group (hull, floors, mirror, pv, radiator, cable, helper), kind (surface or line),
+      positions (flat float32 array: x, y, z per point, in metres), indices (flat uint32 array: three per triangle; None for a line),
+      color [r, g, b], opacity, corotating, helper, dashed.
+    Mirrors and photovoltaics are split at the largest radius that co-rotates. Parts that are cut away entirely are left out.
+    All flat floors come as the one part "floors", because a large habitat has hundreds of them."""
+    try:
+        resolution = int(resolution)
+        if not 8 <= resolution <= 512:
+            raise ParameterError("resolution", "The resolution must be between 8 and 512")
+        inp = make_input(params)
+        checkInput(inp)
+        hab = computeHabitats(inp, [inp.population])[0]
+        groundType = convertValue("plotHullGround", ground) if ground is not None else None
+        import numpy as np
+        parts, triangles, floors, floorPoints = [], 0, None, 0
+        for part in makeGeometry(inp, hab, resolution, groundType).parts():
+            positions, indices = part.mesh()
+            if part.kind == "surface":
+                if len(indices) == 0:
+                    continue
+                triangles += len(indices)
+            entry = {"name": part.name, "group": part.group, "kind": part.kind,
+                     "positions": positions.ravel(), "indices": None if indices is None else indices.ravel(),
+                     "color": list(part.color), "opacity": part.opacity, "corotating": part.corotating,
+                     "helper": part.helper, "dashed": part.dashed}
+            if part.kind == "surface" and part.name.startswith("floor_"):   # collected into one part
+                if floors is None:
+                    floors = dict(entry, name="floors", positions=[], indices=[])
+                    parts.append(floors)
+                floors["positions"].append(entry["positions"])
+                floors["indices"].append(entry["indices"] + np.uint32(floorPoints))
+                floorPoints += len(positions)
+            else:
+                parts.append(entry)
+        if floors is not None:
+            floors["positions"] = np.concatenate(floors["positions"])
+            floors["indices"] = np.concatenate(floors["indices"])
+        return {"ok": True, "parts": parts, "triangles": triangles}
+    except Exception as e:
+        return {"ok": False, "error": errorInfo(e)}
+
+
 def compute(params):
     """One habitat from a dict of parameters, as plain data for the page. Never raises:
     an input the model cannot handle gives {"ok": False, "error": {"type", "message", "parameterHint"}}."""
