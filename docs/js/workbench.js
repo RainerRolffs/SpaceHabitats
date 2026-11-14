@@ -240,3 +240,4 @@ $('#formBackdrop').addEventListener('click', () => drawer(false));
 document.addEventListener('keydown', e => { if (e.key === 'Escape') drawer(false); });
 
 readUrl();
+window.SH_STARTED = true;   // tells the page that this module loaded and ran (see playground.html)

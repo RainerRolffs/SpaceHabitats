@@ -34,6 +34,15 @@
   <div class="state-status loading" id="status" role="status">Loading the model…</div>
 </div>
 
+<div class="cannot-run" id="cannotRun" hidden>
+  <h1>The playground cannot run from a file</h1>
+  <p>This page was opened from disk. Browsers then load neither its scripts nor the worker that runs the model.
+    It needs a web server. In the folder of the repository, run</p>
+  <pre>python -m http.server 8765 --directory docs</pre>
+  <p>and open <a href="http://localhost:8765/playground.html">http://localhost:8765/playground.html</a>.
+    The <a href="index.html">start page</a> and the <a href="results.html">results page</a> also work from disk.</p>
+</div>
+
 <main class="bench">
   <aside class="form-pane" id="formPane" aria-label="Parameters">
     <div class="drawer-head drawer-only"><b>Parameters</b><button class="btn" id="closeForm" type="button">Close</button></div>
@@ -60,6 +69,23 @@
 <div class="toast" id="toast" role="status" hidden></div>
 <noscript><p class="noscript">The playground needs JavaScript: it runs the model in your browser.</p></noscript>
 
+<script>
+// A plain script, because it has to run where the module below cannot.
+(function () {
+  var status = document.getElementById('status');
+  function stop(text) { status.className = 'state-status failed'; status.textContent = text; }
+  if (location.protocol === 'file:') {
+    document.body.classList.add('no-run');
+    document.getElementById('cannotRun').hidden = false;
+    stop('Not running: opened from a file');
+    return;
+  }
+  // js/workbench.js sets SH_STARTED. Without it the page would say "Loading" forever.
+  setTimeout(function () {
+    if (!window.SH_STARTED) stop('The page could not start. The browser console (F12) says why.');
+  }, 6000);
+})();
+</script>
 <script src="data.js"></script>
 <script src="js/charts.js"></script>
 <script type="module" src="js/workbench.js"></script>

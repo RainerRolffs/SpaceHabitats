@@ -8,6 +8,12 @@ body.workbench { height: 100vh; height: 100dvh; display: grid; grid-template-row
 .noscript { padding: 24px; font-family: var(--font-ui); }
 .drawer-only { display: none; }
 
+/* ---------- opened from disk: nothing can run ---------- */
+.no-run .bench, .no-run .state-actions, .no-run .state-model { display: none; }
+.cannot-run { padding: 40px 24px; max-width: 72ch; margin: 0 auto; overflow-y: auto; display: grid; gap: 14px; align-content: start; }
+.cannot-run h1 { font-size: 1.6rem; }
+.cannot-run p + p { margin-top: 0; }
+
 /* ---------- state bar ---------- */
 .statebar {
   display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; padding: 7px 16px;
