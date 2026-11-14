@@ -1,6 +1,6 @@
 # Builds the data behind the results page docs/results.html.
 # Runs the model for the predefined input sets, writes docs/data.js and docs/sketches/*.png,
-# and puts the date of the build into the footer of the start page docs/index.html.
+# and puts the date of the build and the figures of docs/figures.py into the start page docs/index.html.
 # Usage (from the repository root):  python docs/build.py
 import json
 import os
@@ -19,6 +19,7 @@ import matplotlib.pyplot as plt
 
 from predefinedInputs import DefaultInput, Examples, SmallInput, MediumInput, LargeInput, ProposalInput
 from sketch import Sketch
+import figures
 from webapi import QUANTITIES, computeHabitats, getValue, flags, results, runResult, scanLimits
 
 # The defaults that set the scale of all results. The results page lists them as its key assumptions.
@@ -208,6 +209,7 @@ def main():
         json.dump(data, f, separators=(",", ":"), ensure_ascii=False)
         f.write(";\n")
     stampStartPage(data["generated"])
+    figures.update()  # the energy flow diagram of the start page is drawn from the model
     print("wrote docs/data.js in %.0f s" % (time.time() - t0))
 
 

@@ -37,6 +37,9 @@ Website (directory docs):
 - The numbers and sketches of the results page come from the model. They are rebuilt (docs/data.js and docs/sketches, about one minute) with
 	python docs/build.py
 
+- The figures in the section "How the model works" of the start page are drawn by docs/figures.py, which the build also runs. To change them, edit that script and run
+	python docs/figures.py
+
 - To view the pages locally, run
 	python -m http.server 8765 --directory docs
 and open http://localhost:8765 in a browser.
