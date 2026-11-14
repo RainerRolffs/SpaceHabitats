@@ -2,6 +2,7 @@
 # Used by docs/build.py, which writes the data of the results page, and by the playground, which runs the model in the browser.
 # Only the standard library and the model modules are imported here (no matplotlib, no numpy).
 import enum
+import hashlib
 import math
 
 import optimizer
@@ -334,8 +335,26 @@ def hullHalfHeight(shape):
     return max(shape.dumbbellMinorRadius, shape.tubeRadius)  # HalfTubeHalfDumbbell
 
 
-def scene(hab):
-    """Sizes the 3D view and the flight mode need, in metres and 1/s, not rounded."""
+# everything geometry.py reads from a Shape, apart from its type and plotHullGround
+GEOMETRY_SHAPE_FIELDS = ("rotationalRadius", "oppositeRotationalRadius", "cylinderLength", "tubeRadius", "tubeMinRadius",
+                         "tubeMaxRadius", "oblateRadius", "torusHabRadius", "dumbbellMinorRadius", "dumbbellMajorRadius",
+                         "constantFloorHeight", "variableFloorHeight")
+
+
+def geometryKey(hab, inp):
+    """A short text that is the same for two habitats exactly when geometry() gives the same parts for them.
+    The page asks for new meshes only when it changes: many parameters change results, but not the shapes."""
+    shape = hab.shape
+    values = [shape.shapeType.name, shape.plotHullGround.name]
+    values += [getattr(shape, name, None) for name in GEOMETRY_SHAPE_FIELDS]
+    values += [hab.lightRadius, hab.collectionRadius, hab.emission.emissionRadius, hab.connection.emissionLength,
+               hab.structure.coRotationalRadius, inp.maxCollectionToCoRotRadius]
+    values += list(hab.gravity.groundRadii)
+    return hashlib.md5(repr([v if isinstance(v, str) or v is None else float(v) for v in values]).encode()).hexdigest()[:16]
+
+
+def scene(hab, inp):
+    """Sizes the 3D view and the flight mode need, in metres and 1/s, not rounded, and the key of the geometry."""
     halfHeight = hullHalfHeight(hab.shape)
     s = {
         "rotationRate": hab.structure.rotationRate,
@@ -353,6 +372,7 @@ def scene(hab):
     for key, value in s.items():
         value = float(value)
         s[key] = None if math.isnan(value) or math.isinf(value) else value
+    s["geometryKey"] = geometryKey(hab, inp)
     return s
 
 
@@ -383,7 +403,7 @@ def makeGeometry(inp, hab, resolution=None, ground=None, split=True):
 def geometry(params, resolution=96, ground=None):
     """The habitat as triangle meshes and lines for a 3D view. Never raises, like compute().
     resolution: segments around a full circle. ground: a member name of PlotHullGroundType, or None for the parameter plotHullGround.
-    Returns {"ok": True, "parts": [...], "triangles": total} with one dict per part:
+    Returns {"ok": True, "parts": [...], "triangles": total, "key": geometryKey} with one dict per part:
       name, group (hull, floors, mirror, pv, radiator, cable, helper), kind (surface or line),
       positions (flat float32 array: x, y, z per point, in metres), indices (flat uint32 array: three per triangle; None for a line),
       color [r, g, b], opacity, corotating, helper, dashed.
@@ -397,31 +417,18 @@ def geometry(params, resolution=96, ground=None):
         checkInput(inp)
         hab = computeHabitats(inp, [inp.population])[0]
         groundType = convertValue("plotHullGround", ground) if ground is not None else None
-        import numpy as np
-        parts, triangles, floors, floorPoints = [], 0, None, 0
+        parts, triangles = [], 0
         for part in makeGeometry(inp, hab, resolution, groundType).parts():
             positions, indices = part.mesh()
             if part.kind == "surface":
                 if len(indices) == 0:
                     continue
                 triangles += len(indices)
-            entry = {"name": part.name, "group": part.group, "kind": part.kind,
-                     "positions": positions.ravel(), "indices": None if indices is None else indices.ravel(),
-                     "color": list(part.color), "opacity": part.opacity, "corotating": part.corotating,
-                     "helper": part.helper, "dashed": part.dashed}
-            if part.kind == "surface" and part.name.startswith("floor_"):   # collected into one part
-                if floors is None:
-                    floors = dict(entry, name="floors", positions=[], indices=[])
-                    parts.append(floors)
-                floors["positions"].append(entry["positions"])
-                floors["indices"].append(entry["indices"] + np.uint32(floorPoints))
-                floorPoints += len(positions)
-            else:
-                parts.append(entry)
-        if floors is not None:
-            floors["positions"] = np.concatenate(floors["positions"])
-            floors["indices"] = np.concatenate(floors["indices"])
-        return {"ok": True, "parts": parts, "triangles": triangles}
+            parts.append({"name": part.name, "group": part.group, "kind": part.kind,
+                          "positions": positions.ravel(), "indices": None if indices is None else indices.ravel(),
+                          "color": list(part.color), "opacity": part.opacity, "corotating": part.corotating,
+                          "helper": part.helper, "dashed": part.dashed})
+        return {"ok": True, "parts": parts, "triangles": triangles, "key": geometryKey(hab, inp)}
     except Exception as e:
         return {"ok": False, "error": errorInfo(e)}
 
@@ -435,7 +442,7 @@ def compute(params):
         hab = computeHabitats(inp, [inp.population])[0]
         out = {"ok": True}
         out.update(runResult(hab, inp))
-        out["scene"] = scene(hab)
+        out["scene"] = scene(hab, inp)
         return out
     except Exception as e:
         return {"ok": False, "error": errorInfo(e)}

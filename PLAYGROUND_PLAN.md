@@ -1,7 +1,7 @@
 # Website, playground and flight mode: implementation plan
 
-Status: milestones 0 (2026-11-13), 1 and 2 (2026-11-14) are built, on the branch `playground`.
-Milestones 3 to 8 are open. Written 2026-11-12. Revised the same day: three
+Status: milestones 0 (2026-11-13), 1, 2 and 3 (2026-11-14) are built, on the branch `playground`.
+Milestones 4 to 8 are open. Written 2026-11-12. Revised the same day: three
 separate pages with a start page, a workbench layout for the playground, and flight
 as an overlay. Revised 2026-11-13: the results page is shortened.
 
@@ -348,7 +348,7 @@ SpaceHabitats/
       form.js              new   builds the form from data.js, search, change marks, URL state
       results.js           new   result table, flags, warnings
       charts.js            new   Plotly charts, shared with results.html
-      viewer.js            new   three.js scene, materials, orbit mode
+      viewer.js            new   three.js scene, materials, orbit mode, scale bar
       flightcore.js        new   pure physics and frame conversions
       flight.js            new   flight overlay, input handling, camera, time warp
       hud.js               new   instrument readouts
@@ -647,6 +647,63 @@ How the build differs from the text above and from 5.3:
 Acceptance: all 29 predefined models render, and the 28 that have a stored sketch
 match it in shape and colour. Orbiting holds 60 frames per second on integrated graphics at
 default resolution.
+
+Built on 2026-11-14. How it was checked:
+
+- All 29 predefined models were opened in the playground and their 3D picture was put
+  beside the stored sketch, seen from the direction of the sketch. Shapes and colours
+  agree. With the hull they need at most 36,500 triangles and at most 66 ms for the
+  meshes in the browser.
+- Flat floors and spiral floors were looked at for the seven medium shapes, the sphere
+  and the large tube: 13,000 to 236,000 triangles, 25 to 165 ms.
+- One frame takes 2.5 to 6.6 ms at 1125 by 791 pixels on Intel Iris Xe graphics, also
+  for the largest scene. That is well inside the 16.7 ms of 60 frames per second.
+- Through the page itself: the view select and the form field `plotHullGround` follow
+  each other, the toggles hide their parts, a parameter that changes no shape asks for
+  no new meshes, an input without solution keeps the picture with a note, dragging
+  turns the view. At 375 px width the view and its tools fit.
+- Not checked: Firefox and Safari, a touch screen, a browser without WebGL, and the
+  first load with an empty cache. With a warm cache the first picture came 2 s after
+  the first results, and those took 4 to 5 s on the day of the test (1.4 to 2.7 s at
+  milestone 1, with the same code for that part).
+
+How the build differs from the text above:
+
+- `webapi.compute` returns `scene.geometryKey`, a hash of everything `geometry.py`
+  reads. The page asks for new meshes when the key of the latest results differs from
+  that of the picture, instead of keeping a list of parameters that affect the
+  geometry. A test checks that the key covers every shape attribute the geometry uses.
+- The view option is the parameter `plotHullGround` itself: the select in the view sets
+  the form field and the other way round. So it is part of the link and counts as a change.
+- The camera is not framed anew after every recompute. It keeps its place relative to
+  the size of the habitat, so a zoom on a detail survives a parameter change. A model
+  opened from the picker or a link starts from the direction of the sketches, and
+  "Frame habitat" fits what is visible. Framing uses the bounding spheres of the meshes,
+  not `scene.boundingRadius`, so it also fits when mirrors or radiator are hidden.
+- The background is dark in both themes, because the yellow mirrors are hard to see on
+  white. The cable of a dumbbell, black in the sketch, is drawn light grey for that reason.
+- The picture is drawn on demand, not in a loop. `window.SH_VIEWER` gives the viewer to
+  the browser console.
+- There is a "Fine mesh" switch for resolution 192. View options other than
+  `plotHullGround` are kept in the browser, not in the link.
+- If three.js cannot load or the browser has no WebGL, the sketch of the opened model
+  stays, with a note. numpy is loaded after the model is ready, so the first results do
+  not wait for it. The watchdog of milestone 1 does not cover that download.
+- `geometry.py` changed where the 3D view showed faults. None of this touches the
+  sketch, whose images are still the same byte for byte:
+  - The surface of a tube lies exactly on the hull, where rounding decides whether the
+    mask calls a point inside. The sketch therefore has fine stripes of missing surface
+    along every tube. With a resolution the points are tested a tiny bit inside, which
+    closes the tube and its rounded ends. The stripes of the sketch are left as they are.
+  - All flat floors are computed in one pass and come as one part from `geometry.py`
+    itself (`Geometry.strips`). Floor by floor took up to 2.6 s in the browser, now 36
+    to 81 ms. The floors are the same as before, except the outermost floor of a tube,
+    which lies on the rounded end and had the same rounding fault.
+  - The rounded ends of a tube have at least a quarter of the resolution as segments.
+- Known limits: where a surface is cut by a mask (the hole of the mirrors under the
+  hull, the colour borders on a sphere), the edge follows the grid cells and looks
+  stepped. "Fine mesh" halves the steps. See-through parts are not sorted by depth
+  among each other.
 
 ### Milestone 4: live size scan. Size S to M
 

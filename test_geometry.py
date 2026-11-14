@@ -1,3 +1,5 @@
+import os
+import re
 import unittest
 
 import numpy as np
@@ -107,6 +109,46 @@ class TestMeshes(unittest.TestCase):
         params = {"plotHullGround": "plotFlatGround"}
         self.assertIn("floors", {p["group"] for p in webapi.geometry(params)["parts"]})
         self.assertIn("hull", {p["group"] for p in webapi.geometry(params, ground="plotHull")["parts"]})
+
+    def test_flat_floors_are_one_part(self):
+        # a large habitat has hundreds of floors, and each may have several stretches inside the hull
+        for name, params in shapeCases():
+            with self.subTest(name):
+                parts = webapi.geometry(params, RESOLUTION, "plotFlatGround")["parts"]
+                self.assertEqual([p["name"] for p in parts if p["group"] == "floors"], ["floors"])
+
+    def test_tube_is_closed(self):
+        # The points of the tube lie exactly on the hull, where rounding decides what the mask calls inside.
+        # With a resolution, neither the tube nor its rounded ends may have gaps from that.
+        scene = webapi.geometry({"shapeType": "Tube", "population": 1e4}, RESOLUTION, "plotHull")
+        count = lambda prefix: sum(len(p["indices"]) // 3 for p in scene["parts"] if p["name"].startswith(prefix))
+        # all cells along the tube but the two rows at its ends, which the rounded ends cut
+        self.assertEqual(count("hull_tube"), 2 * RESOLUTION * (RESOLUTION - 2))
+        ends = [p for p in scene["parts"] if p["name"].startswith("hull_end")]
+        self.assertEqual([p["name"] for p in ends], ["hull_end_0"])   # both ends have the same radius: one part
+        self.assertEqual(count("hull_end"), 2 * 2 * (RESOLUTION // 4))   # two stretches without gaps
+        # the outermost floor lies on the rounded end: two stretches as well
+        inp, hab = habitat({"shapeType": "Tube", "population": 1e4})
+        geo = webapi.makeGeometry(inp, hab, RESOLUTION)
+        outermost = geo.strips("floor", "floors", [hab.shape.rotationalRadius], RESOLUTION)
+        self.assertEqual(len(outermost), 1)
+        self.assertEqual(int((~outermost[0].quads).sum()), 1)   # one border between two strips
+
+    def test_key_follows_the_shapes(self):
+        key = lambda params: webapi.compute(params)["scene"]["geometryKey"]
+        base = key({})
+        self.assertEqual(base, webapi.geometry({})["key"])
+        self.assertEqual(base, key({"interiorMassPerPerson": 120000}), "the interior mass does not change any shape")
+        for change in [{"population": 2e4}, {"plotHullGround": "plotFlatGround"}, {"shapeType": "Torus"},
+                       {"emissivity": 0.5}, {"maxCollectionToCoRotRadius": 0.3}, {"constantFloorHeight": 3}]:
+            self.assertNotEqual(base, key(change), change)
+
+    def test_key_covers_what_geometry_reads(self):
+        # a new attribute of the shape in geometry.py must become part of the key, or the 3D view would miss changes
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "geometry.py")
+        with open(path, encoding="utf-8") as f:
+            read = set(re.findall(r"self\.shape\.(\w+)", f.read()))
+        self.assertEqual(read - set(webapi.GEOMETRY_SHAPE_FIELDS), {"shapeType"})
 
     def test_errors_are_returned(self):
         for result in [webapi.geometry({"shapeType": "Dumbbell", "dumbbellMajorToMinorRadius": 10}),

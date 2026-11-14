@@ -191,17 +191,22 @@ class Geometry:
         y_tube = self.shape.tubeRadius * np.cos(theta_tube)
         z_tube = self.shape.tubeRadius * np.sin(theta_tube)
 
-        mask = self.mask_inside_hull(x_tube_2d, y_tube, z_tube)
+        # The points lie exactly on the tube, so rounding decides whether the mask takes them as inside: the sketch has
+        # fine stripes of missing surface there. For the 3D view they are tested a tiny bit inside, which closes the tube.
+        inwards = 1 if self.resolution is None else 1 - 1e-9
+        mask = self.mask_inside_hull(x_tube_2d, y_tube * inwards, z_tube * inwards)
         x, y, z = np.where(mask, x_tube_2d, np.nan), np.where(mask, y_tube, np.nan), np.where(mask, z_tube, np.nan)
 
         parts = self.habitat_hull("hull_tube", x, y, z)
 
         if self.shape.shapeType in [ShapeType.Tube, ShapeType.HalfTubeHalfDumbbell]:  # the rounded ends
-            for i in [0, 1]:
-                if self.resolution is None:
+            if self.resolution is None:
+                for i in [0, 1]:
                     parts.append(self.floor("hull_end_%d" % i, "hull", abs(self.tubeX()[i]), self.theta_1d, 1000))
-                else:
-                    parts += self.floor_strips("hull_end_%d" % i, "hull", abs(self.tubeX()[i]), self.resolution)
+            else:
+                # a tube through the axis has the same radius at both ends: one circle then gives both of them
+                for i, radius in enumerate(sorted({abs(x) for x in self.tubeX()})):
+                    parts += self.strips("hull_end_%d" % i, "hull", [radius], self.resolution, minimum=self.resolution // 4)
         return parts
 
     def oblate_hull(self):
@@ -323,46 +328,65 @@ class Geometry:
             around = max(MIN_FLOOR_SEGMENTS, FLOOR_TRIANGLES // (2 * len(indices)))
             step = int(np.ceil(2 * around * len(indices) / FLOOR_TRIANGLES))
             indices = indices[::step]
-        parts = []
-        for i in indices:
-            parts += self.floor_strips("floor_%d" % i, "floors", self.groundRadii[i], around)
-        return parts
+        return self.strips("floors", "floors", [self.groundRadii[i] for i in indices], around)
 
-    def floor_strips(self, name, group, radius, around):
-        """The ground at one distance from the axis, as the floor() of the sketch, but with few points: sampled only
-        where it lies inside the hull, and exactly as wide there as the hull. One strip for every stretch of the circle
-        that is inside, so a dumbbell has two. around: the number of segments a full circle would get."""
-        inside = lambda theta, z: self.mask_inside_hull(radius * np.cos(theta), radius * np.sin(theta), z)
-        probe = np.arange(FLOOR_PROBES) * (2 * np.pi / FLOOR_PROBES)
-        hit = np.asarray(inside(probe, np.zeros_like(probe)), dtype=bool)   # the hull is widest in the plane z = 0
-        if not hit.any():
+    def strips(self, name, group, radii, around, minimum=2):
+        """The ground at several distances from the axis, as the floor() of the sketch, but with few points: sampled
+        only where it lies inside the hull, and exactly as wide there as the hull. One strip for every stretch of a
+        circle that is inside, so a floor of a dumbbell has two. All strips together are one part.
+        around: the number of segments a full circle would get. minimum: the least number of segments of one stretch.
+        Everything is computed for all floors at once, because a large habitat has thousands of them."""
+        radii = np.asarray(radii, dtype=float)
+        # A floor can lie exactly on the hull, as the outermost floor of a tube does on its rounded end. Rounding would
+        # then decide what is inside, so the test is made a tiny bit nearer to the axis.
+        inside = lambda r, theta, z: np.asarray(self.mask_inside_hull(r * (1 - 1e-9) * np.cos(theta), r * (1 - 1e-9) * np.sin(theta), z), dtype=bool)
+        step = 2 * np.pi / FLOOR_PROBES
+        R, T = np.meshgrid(radii, np.arange(FLOOR_PROBES) * step, indexing="ij")
+        hit = inside(R, T, np.zeros_like(T))   # one row per floor. The hull is widest in the plane z = 0
+
+        # the stretches: floor, and the angles where the stretch begins and ends
+        whole = np.nonzero(hit.all(axis=1))[0]
+        floor, begin, finish = whole.tolist(), [0.0] * len(whole), [2 * np.pi] * len(whole)
+        after = np.roll(hit, -1, axis=1)
+        entering, leaving = {}, {}   # per floor, the probes behind which the hull begins or ends
+        for found, edges in [(entering, ~hit & after), (leaving, hit & ~after)]:
+            for row, col in zip(*[a.tolist() for a in np.nonzero(edges)]):
+                found.setdefault(row, []).append(col)
+        edgeFloor, edgeInside, edgeOutside = [], [], []
+        for row, starts in entering.items():
+            ends = leaving[row]
+            if ends[0] < starts[0]:   # the first end belongs to the stretch that begins last and wraps around
+                ends = ends[1:] + [ends[0] + FLOOR_PROBES]
+            for a, b in zip(starts, ends):
+                edgeFloor += [row, row]
+                edgeInside += [(a + 1) * step, b * step]
+                edgeOutside += [a * step, (b + 1) * step]
+        if edgeFloor:
+            edgeRadius = radii[edgeFloor]
+            border = self.bisect(lambda t: inside(edgeRadius, t, np.zeros_like(t)), edgeInside, edgeOutside)
+            floor += edgeFloor[0::2]
+            begin += border[0::2].tolist()
+            finish += border[1::2].tolist()
+        if not floor:
             return []
-        if hit.all():
-            stretches = [(0.0, 2 * np.pi)]
-        else:
-            first = int(np.argmin(hit))   # start at a point outside, so no stretch wraps around
-            hit, probe = np.roll(hit, -first), np.roll(probe, -first)
-            probe = np.where(probe < probe[0], probe + 2 * np.pi, probe)
-            edges = np.diff(hit.astype(int))
-            starts, ends = np.nonzero(edges == 1)[0], np.nonzero(edges == -1)[0]
-            if len(ends) < len(starts):   # the last stretch ends at the starting point
-                ends = np.append(ends, len(hit) - 1)
-            step = 2 * np.pi / FLOOR_PROBES
-            stretches = [(self.bisect(lambda t: inside(t, 0.0), probe[a + 1], probe[a]),
-                          self.bisect(lambda t: inside(t, 0.0), probe[b], probe[b] + step)) for a, b in zip(starts, ends)]
-        parts = []
-        for j, (a, b) in enumerate(stretches):
-            theta = np.linspace(a, b, max(2, int(np.ceil(around * (b - a) / (2 * np.pi)))) + 1)
-            zero = np.zeros_like(theta)
-            ok = np.asarray(inside(theta, zero), dtype=bool)   # false only at the ends, by rounding
-            top = np.where(ok, self.bisect(lambda z: inside(theta, z) & ok, zero, zero + self.minZ()), 0.0)
-            x, y = radius * np.cos(theta), radius * np.sin(theta)
-            parts.append(Part(name if len(stretches) == 1 else "%s_%d" % (name, j), group, "green",
-                              np.array([x, x]), np.array([y, y]), np.array([-top, top]), {"alpha": 1, "color": "green"}))
-        return parts
+
+        # the points of all strips in one row, each strip with its own number of segments
+        begin, finish = np.array(begin), np.array(finish)
+        segments = np.maximum(minimum, np.ceil(around * (finish - begin) / (2 * np.pi))).astype(int)
+        first = np.cumsum(segments + 1) - (segments + 1)
+        strip = np.repeat(np.arange(len(floor)), segments + 1)
+        theta = begin[strip] + (finish - begin)[strip] * (np.arange(len(strip)) - first[strip]) / segments[strip]
+        radius = radii[floor][strip]
+        zero = np.zeros_like(theta)
+        ok = inside(radius, theta, zero)   # false only at the ends, by rounding
+        top = np.where(ok, self.bisect(lambda z: inside(radius, theta, z) & ok, zero, zero + self.minZ()), 0.0)
+        x, y = radius * np.cos(theta), radius * np.sin(theta)
+        cells = (strip[1:] == strip[:-1])[np.newaxis, :]   # no cell between two strips
+        return [Part(name, group, "green", np.array([x, x]), np.array([y, y]), np.array([-top, top]),
+                     {"alpha": 1, "color": "green"}, quads=cells)]
 
     @staticmethod
-    def bisect(inside, low, high, steps=40):
+    def bisect(inside, low, high, steps=32):
         """The border between low, which is inside, and high. Works on arrays. If high is inside too, it is the result."""
         low, high = np.asarray(low, dtype=float), np.asarray(high, dtype=float)
         all_inside = inside(high)

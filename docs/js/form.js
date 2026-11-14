@@ -178,6 +178,8 @@ export function createForm(host, params, onChange) {
         if (f.row.hidden) filter(f);
       }
     },
+    // sets one value from outside the form, as if it had been typed
+    setValue(name, value) { const f = fields.get(name); write(f, value); edited(f); },
     setChangedOnly(on) { changedOnly = !!on; changedBox.checked = changedOnly; filter(); },
     get changedOnly() { return changedOnly; },
     get invalidCount() { let n = 0; fields.forEach(f => { if (f.invalid) n++; }); return n; },

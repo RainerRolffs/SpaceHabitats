@@ -26,7 +26,8 @@ import figures
 PY_DIR = os.path.join(DOCS, "py")
 # The model as the playground runs it in the browser: copied into docs/py/, because the web server only serves docs/.
 MODEL_FILES = ["absorption.py", "connection.py", "emission.py", "gravity.py", "habitat.py", "helpers.py", "hullTransfer.py",
-               "light.py", "optimizer.py", "shape.py", "structure.py", "predefinedInputs.py", "input.py", "webapi.py"]
+               "light.py", "optimizer.py", "shape.py", "structure.py", "predefinedInputs.py", "input.py", "webapi.py",
+               "geometry.py"]
 import webapi
 from helpers import ShapeType
 from webapi import QUANTITIES, computeHabitats, getValue, flags, results, runResult, scanLimits

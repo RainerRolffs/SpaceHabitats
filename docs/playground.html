@@ -51,10 +51,29 @@
   <div class="form-backdrop" id="formBackdrop"></div>
 
   <div class="right-pane" id="rightPane">
-    <section class="view-part" aria-label="Habitat">
+    <section class="view-part" id="viewPart" aria-label="Habitat">
+      <div class="view-3d" id="view3d"></div>
       <img id="sketch" alt="" hidden>
       <p class="no-sketch" id="noSketch" hidden>No sketch is stored for this model.</p>
       <p class="view-note" id="viewNote"></p>
+      <div class="view-tools" id="viewTools" hidden>
+        <select id="viewGround" aria-label="What the view shows of the habitat" title="The parameter plotHullGround">
+          <option value="plotHull">Hull</option>
+          <option value="plotFlatGround">Flat floors</option>
+          <option value="plotSpiralingGround">Spiral floors</option>
+        </select>
+        <details class="view-show" id="viewShow">
+          <summary>Show</summary>
+          <div class="view-menu">
+            <label class="check"><input type="checkbox" data-group="mirror" checked> Mirrors</label>
+            <label class="check"><input type="checkbox" data-group="pv" checked> Photovoltaics</label>
+            <label class="check"><input type="checkbox" data-group="radiator" checked> Radiator</label>
+            <label class="check"><input type="checkbox" data-group="helper" checked> Axis and co-rotation limit</label>
+            <label class="check" title="Twice as many points along every curve"><input type="checkbox" id="viewFine"> Fine mesh</label>
+          </div>
+        </details>
+        <button class="btn small" id="frameView" type="button" title="Move the camera so that everything shown fits">Frame habitat</button>
+      </div>
       <div class="corner"><button class="btn small" id="expandView" type="button">Expand</button></div>
     </section>
     <div class="divider" id="divider" role="separator" aria-orientation="horizontal" aria-label="Height of the habitat view" aria-valuemin="15" aria-valuemax="80" aria-valuenow="46" tabindex="0"></div>
@@ -85,6 +104,11 @@
     if (!window.SH_STARTED) stop('The page could not start. The browser console (F12) says why.');
   }, 6000);
 })();
+</script>
+<script type="importmap">
+{ "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.min.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/" } }
 </script>
 <script src="data.js"></script>
 <script src="js/charts.js"></script>

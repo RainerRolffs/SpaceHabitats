@@ -1,14 +1,19 @@
 // Promise interface to the model in the web worker (worker.js).
 //   const model = createModel(onStatus);
-//   model.ready                  resolves with {startMs, modelHash, pyodide} when Python and the model are loaded
-//   await model.compute(params)  resolves with the result of webapi.compute, or {superseded: true}
-// Latest wins: when a newer compute() was called in the meantime, the older call resolves as superseded and
-// its request is not even sent if it had not left yet. A request without an answer within TIMEOUT_MS means the
-// model hangs on its input: the worker is then replaced, because a running Python call cannot be interrupted.
+//   model.ready                   resolves with {startMs, modelHash, pyodide} when Python and the model are loaded
+//   await model.compute(params)   resolves with the result of webapi.compute, or {superseded: true}
+//   await model.geometry(params, {resolution, ground})
+//                                 resolves with the result of webapi.geometry, its arrays as typed arrays, or {superseded: true}
+// The first geometry also waits for numpy, which the worker loads after the model.
+// Latest wins, for each of the two kinds on its own: when a newer call of the same kind was made in the meantime,
+// the older call resolves as superseded, and its request is not even sent if it had not left yet. A request without
+// an answer within TIMEOUT_MS means the model hangs on its input: the worker is then replaced, because a running
+// Python call cannot be interrupted.
 const TIMEOUT_MS = 20000;
 
 export function createModel(onStatus) {
-  let worker, ready, nextId = 1, latest = 0;
+  let worker, ready, numpyReady, nextId = 1;
+  const latest = { compute: 0, geometry: 0 };
   const pending = new Map();
   const status = (state, detail) => { if (onStatus) onStatus(state, detail); };
 
@@ -39,6 +44,7 @@ export function createModel(onStatus) {
       failAll(new Error('The model could not be started' + (event.message ? ': ' + event.message : '. Is the network reachable?')));
     };
     ready = request('init');
+    numpyReady = null;
     ready.then(info => status('ready', info), error => status('failed', error));
     return ready;
   }
@@ -49,19 +55,30 @@ export function createModel(onStatus) {
     start();
   }
 
-  async function compute(params) {
-    const ticket = ++latest;
+  // numpy is loaded once per worker. This may take long on a slow connection, so the watchdog does not cover it.
+  function numpy() {
+    if (!numpyReady) numpyReady = request('numpy');
+    return numpyReady;
+  }
+
+  async function latestOnly(type, payload) {
+    const ticket = ++latest[type];
     await ready;
-    if (ticket !== latest) return { superseded: true };
+    if (type === 'geometry') await numpy();
+    if (ticket !== latest[type]) return { superseded: true };
     const timer = setTimeout(restart, TIMEOUT_MS);
     try {
-      const result = await request('compute', { params });
-      return ticket === latest ? result : { superseded: true };
+      const result = await request(type, payload);
+      return ticket === latest[type] ? result : { superseded: true };
     } finally {
       clearTimeout(timer);
     }
   }
 
   start();
-  return { compute, get ready() { return ready; } };
+  return {
+    compute: params => latestOnly('compute', { params }),
+    geometry: (params, options) => latestOnly('geometry', Object.assign({ params }, options)),
+    get ready() { return ready; }
+  };
 }

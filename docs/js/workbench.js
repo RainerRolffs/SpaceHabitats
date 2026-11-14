@@ -1,5 +1,6 @@
-// The playground: opens a predefined model, lets every parameter be changed and shows the results of the model,
-// which runs in a web worker. This module holds the state and connects form, picker, results and the model.
+// The playground: opens a predefined model, lets every parameter be changed and shows the habitat in 3D and the
+// results of the model, which runs in a web worker. This module holds the state and connects form, picker, results,
+// 3D view and the model.
 import { createModel } from './model-client.js';
 import { createForm, formatValue, parseValue } from './form.js';
 import { createPicker } from './picker.js';
@@ -9,6 +10,7 @@ const D = window.SH_DATA;
 const { $, el } = window.SH;
 const START_PRESET = 'M.3';   // the medium torus
 const RECOMPUTE_DELAY_MS = 150;
+const RESOLUTION = 96, FINE_RESOLUTION = 192;   // segments around a full circle in the 3D view
 
 // ---------- predefined models ----------
 const PARAMS = Object.fromEntries(D.params.map(p => [p.name, p]));
@@ -33,7 +35,8 @@ for (const set of [D.default].concat(D.sets)) {
 const presetById = id => presets.find(p => p.id === id);
 
 // ---------- state ----------
-const state = { preset: null, values: {}, tab: 'summary', shown: null, shownName: '', modelReady: false };
+// computed: the parameter values of the latest valid results, and the key of their geometry
+const state = { preset: null, values: {}, tab: 'summary', shown: null, shownName: '', modelReady: false, computed: null };
 const changedNames = () => D.params.map(p => p.name).filter(n => state.values[n] !== state.preset.base[n]);
 
 // ---------- parts ----------
@@ -81,17 +84,23 @@ function changed() {
 async function compute() {
   clearTimeout(timer);
   const name = state.preset.name;
+  const values = Object.assign({}, state.values);
   try {
-    const result = await model.compute(state.values);
+    const result = await model.compute(values);
     if (result.superseded) return;
     if (result.ok) {
       form.setModelError(null);
       show(result, name);
       setStatus('ready', 'Model ready · ' + (result.ms < 10 ? result.ms.toFixed(1) : Math.round(result.ms)) + ' ms');
+      state.computed = { values, key: result.scene.geometryKey };
+      view.stale = false;
+      updateView();
     } else {
       form.setModelError(result.error);
       showStale('These are the last valid results. The current parameters have no solution.');
       setStatus('error', 'No solution for these parameters');
+      view.stale = true;
+      updateViewNote();
     }
   } catch (error) {
     setStatus('failed', error.message);
@@ -99,24 +108,109 @@ async function compute() {
   }
 }
 
+// ---------- 3D view ----------
+// The view is drawn by viewer.js from the meshes of the model in the worker. It loads after the page, and until its
+// first picture, or if the browser cannot show it, the stored sketch of the opened model stands in.
+// New meshes are asked for only when the geometry key of the latest results differs from that of the scene shown,
+// or when the fineness changes. The scene shown stays until the new one is there.
+//   shown, asked: key and resolution of the scene on screen and of the one under way
+//   reset: the next scene is framed from the standard direction     stale: the parameters have no solution
+const view = { viewer: null, shown: null, asked: null, reset: true, stale: false, error: null };
+const viewOptions = { mirror: true, pv: true, radiator: true, helper: true, fine: false };
+try { Object.assign(viewOptions, JSON.parse(localStorage.getItem('sh-view') || '{}')); } catch (e) { /* storage is optional */ }
+const VIEW_GROUPS = ['mirror', 'pv', 'radiator', 'helper'];
+
+function updateViewNote() {
+  const n = changedNames().length;
+  const notes = [];
+  if (view.shown) {
+    if (view.error) notes.push('The view could not be updated: ' + view.error);
+    else if (view.stale) notes.push('The view shows the last valid parameters.');
+  } else {
+    if (view.error) notes.push('The 3D view is not available: ' + view.error);
+    if (state.preset.sketch) notes.push('Sketch of the opened model.' + (n === 0 ? '' : ' It does not show your ' + (n === 1 ? 'change' : n + ' changes') + '.'));
+  }
+  $('#viewNote').textContent = notes.join(' ');
+}
+function showSketch() {
+  const p = state.preset;
+  const img = $('#sketch');
+  img.hidden = !!view.shown || !p.sketch;
+  $('#noSketch').hidden = !!view.shown || !!p.sketch;
+  if (p.sketch) { img.src = p.sketch; img.alt = 'Sketch of ' + p.name; }
+}
+async function updateView() {
+  if (!view.viewer || !state.computed) return;
+  const resolution = viewOptions.fine ? FINE_RESOLUTION : RESOLUTION;
+  const want = state.computed.key + '/' + resolution;
+  if (want === view.shown) {
+    if (view.reset) view.viewer.setScene(null, { reset: true });
+    view.reset = false;
+    return;
+  }
+  if (want === view.asked) return;
+  view.asked = want;
+  try {
+    const scene = await model.geometry(state.computed.values, { resolution });
+    if (scene.superseded) return;
+    if (!scene.ok) throw new Error(scene.error.message);
+    view.viewer.setScene(scene, { reset: view.reset });
+    view.reset = false;
+    view.error = null;
+    view.shown = want;
+    $('#viewTools').hidden = false;
+    $('#viewPart').classList.add('has-3d');
+    $('#view3d').title = scene.triangles.toLocaleString('en-US') + ' triangles, computed in ' + Math.round(scene.ms) + ' ms';
+    showSketch();
+  } catch (error) {
+    view.error = error.message;
+  } finally {
+    if (view.asked === want) view.asked = null;
+    updateViewNote();
+  }
+}
+import('./viewer.js').then(module => {
+  view.viewer = module.createViewer($('#view3d'));
+  for (const group of VIEW_GROUPS) view.viewer.setVisible(group, viewOptions[group]);
+  window.SH_VIEWER = view.viewer;   // for the browser console
+  updateView();
+}).catch(error => {
+  view.error = error.message;
+  updateViewNote();
+});
+
+// the tools in the corner of the view
+function saveViewOptions() {
+  try { localStorage.setItem('sh-view', JSON.stringify(viewOptions)); } catch (e) { /* storage is optional */ }
+}
+// what the view shows of the habitat is the parameter plotHullGround, so it is part of the link like every parameter
+$('#viewGround').addEventListener('change', event => form.setValue('plotHullGround', event.target.value));
+for (const box of document.querySelectorAll('#viewShow input[data-group]')) {
+  box.checked = viewOptions[box.dataset.group];
+  box.addEventListener('change', () => {
+    viewOptions[box.dataset.group] = box.checked;
+    if (view.viewer) view.viewer.setVisible(box.dataset.group, box.checked);
+    saveViewOptions();
+  });
+}
+$('#viewFine').checked = viewOptions.fine;
+$('#viewFine').addEventListener('change', event => { viewOptions.fine = event.target.checked; saveViewOptions(); updateView(); });
+$('#frameView').addEventListener('click', () => { if (view.viewer) view.viewer.frame(); });
+document.addEventListener('pointerdown', event => { if (!$('#viewShow').contains(event.target)) $('#viewShow').open = false; });
+
 // ---------- opening a model ----------
 function updateStateBar() {
   const n = changedNames().length;
   $('#modelName').textContent = state.preset.name;
   $('#changeCount').textContent = n === 0 ? 'no changes' : n === 1 ? '1 change' : n + ' changes';
   $('#resetModel').disabled = n === 0;
-  $('#viewNote').textContent = !state.preset.sketch ? '' : n === 0 ? 'Sketch of the opened model' : 'Sketch of the opened model. It does not show your ' + (n === 1 ? 'change' : n + ' changes') + '.';
-}
-function showSketch() {
-  const p = state.preset;
-  const img = $('#sketch');
-  img.hidden = !p.sketch;
-  $('#noSketch').hidden = !!p.sketch;
-  if (p.sketch) { img.src = p.sketch; img.alt = 'Sketch of ' + p.name; }
+  $('#viewGround').value = state.values.plotHullGround;
+  updateViewNote();
 }
 // values: the parameter values to start with, or null for those of the preset. undo: offer to undo the replacement.
 function openPreset(preset, values, undo) {
   const before = state.preset && { preset: state.preset, values: Object.assign({}, state.values), n: changedNames().length };
+  if (!before || before.preset !== preset) view.reset = true;   // another model is looked at from the standard direction
   state.preset = preset;
   state.values = Object.assign({}, preset.base, values);
   form.set(preset.base, state.values);
@@ -237,7 +331,7 @@ const drawer = on => {
 $('#toggleForm').addEventListener('click', () => drawer(!document.body.classList.contains('form-open')));
 $('#closeForm').addEventListener('click', () => drawer(false));
 $('#formBackdrop').addEventListener('click', () => drawer(false));
-document.addEventListener('keydown', e => { if (e.key === 'Escape') drawer(false); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') { drawer(false); $('#viewShow').open = false; } });
 
 readUrl();
 window.SH_STARTED = true;   // tells the page that this module loaded and ran (see playground.html)

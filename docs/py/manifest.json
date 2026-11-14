@@ -1,5 +1,5 @@
 {
- "hash": "07b867ec774c",
+ "hash": "8f7427f13bcd",
  "files": [
   "absorption.py",
   "connection.py",
@@ -14,6 +14,7 @@
   "structure.py",
   "predefinedInputs.py",
   "input.py",
-  "webapi.py"
+  "webapi.py",
+  "geometry.py"
  ]
 }
