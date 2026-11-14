@@ -291,6 +291,18 @@ def make_input(params):
     return inp
 
 
+def checkInput(inp):
+    """Refuses combinations of inputs that the model cannot handle. The first two would keep it computing forever."""
+    if inp.variableFloorHeight < 0:
+        raise ParameterError("variableFloorHeight", "variableFloorHeight must not be negative")
+    if inp.constantFloorHeight + inp.variableFloorHeight <= 0:
+        raise ParameterError("constantFloorHeight", "Floors need a height: constantFloorHeight plus variableFloorHeight must be positive")
+    if inp.maxHabTemp <= inp.minHabTemp:
+        raise ParameterError("maxHabTemp", "maxHabTemp must be higher than minHabTemp")
+    if inp.windowReflectivity + inp.windowAbsorptivity >= 1:
+        raise ParameterError("windowAbsorptivity", "windowReflectivity and windowAbsorptivity must add up to less than 1")
+
+
 def input_params(inp):
     """The inverse of make_input: all parameters of an input object as plain values.
     A list of populations is left out."""
@@ -363,6 +375,7 @@ def compute(params):
     an input the model cannot handle gives {"ok": False, "error": {"type", "message", "parameterHint"}}."""
     try:
         inp = make_input(params)
+        checkInput(inp)
         hab = computeHabitats(inp, [inp.population])[0]
         out = {"ok": True}
         out.update(runResult(hab, inp))

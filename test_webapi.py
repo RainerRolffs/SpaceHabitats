@@ -1,4 +1,5 @@
 import contextlib
+import os
 import io
 import json
 import unittest
@@ -146,6 +147,31 @@ class TestErrors(unittest.TestCase):
         self.assertError({"powerPerPerson": 0})
         self.assertError({"maxGravity": 0})
         self.assertError({"stressPerDensity": -1e5})
+
+
+    def test_combinations_the_model_cannot_handle(self):
+        self.assertError({"constantFloorHeight": 0, "variableFloorHeight": 0}, "ParameterError", "constantFloorHeight")
+        self.assertError({"constantFloorHeight": 20, "variableFloorHeight": -10}, "ParameterError", "variableFloorHeight")
+        self.assertError({"maxHabTemp": 280}, "ParameterError", "maxHabTemp")
+        self.assertError({"windowReflectivity": 0.6, "windowAbsorptivity": 0.4}, "ParameterError", "windowAbsorptivity")
+        self.assertTrue(webapi.compute({"constantFloorHeight": 0, "variableFloorHeight": 3})["ok"])
+
+
+class TestDocsCopies(unittest.TestCase):
+    """The playground runs the copies of the model in docs/py/. They must equal the model, or docs/build.py was not run."""
+
+    def test_copies_equal_model(self):
+        root = os.path.dirname(os.path.abspath(__file__))
+        pyDir = os.path.join(root, "docs", "py")
+        with open(os.path.join(pyDir, "manifest.json"), encoding="utf-8") as f:
+            manifest = json.load(f)
+        self.assertIn("webapi.py", manifest["files"])
+        for name in manifest["files"]:
+            with open(os.path.join(root, name), "rb") as f:
+                model = f.read().replace(b"\r\n", b"\n")
+            with open(os.path.join(pyDir, name), "rb") as f:
+                copy = f.read().replace(b"\r\n", b"\n")
+            self.assertEqual(copy, model, "docs/py/%s differs from %s: run python docs/build.py" % (name, name))
 
 
 class TestComputeHabitats(unittest.TestCase):

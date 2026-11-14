@@ -2,6 +2,8 @@
 # Runs the model for the predefined input sets, writes docs/data.js and docs/sketches/*.png,
 # and puts the date of the build and the figures of docs/figures.py into the start page docs/index.html.
 # Usage (from the repository root):  python docs/build.py
+import enum
+import hashlib
 import json
 import os
 import re
@@ -20,6 +22,13 @@ import matplotlib.pyplot as plt
 from predefinedInputs import DefaultInput, Examples, SmallInput, MediumInput, LargeInput, ProposalInput
 from sketch import Sketch
 import figures
+
+PY_DIR = os.path.join(DOCS, "py")
+# The model as the playground runs it in the browser: copied into docs/py/, because the web server only serves docs/.
+MODEL_FILES = ["absorption.py", "connection.py", "emission.py", "gravity.py", "habitat.py", "helpers.py", "hullTransfer.py",
+               "light.py", "optimizer.py", "shape.py", "structure.py", "predefinedInputs.py", "input.py", "webapi.py"]
+import webapi
+from helpers import ShapeType
 from webapi import QUANTITIES, computeHabitats, getValue, flags, results, runResult, scanLimits
 
 # The defaults that set the scale of all results. The results page lists them as its key assumptions.
@@ -42,6 +51,71 @@ def renderSketch(hab, inp, title, fileName):
 
 
 # ---------------------------------------------------------------- inputs
+# What the model assumes about its inputs but does not state. The form of the playground refuses values outside.
+# (min, max); None is no limit; POS is a minimum of zero that is itself not allowed. The only hand-kept parameter metadata.
+POS = "positive"
+FRACTION, POS_FRACTION = (0, 1), (POS, 1)
+CONSTRAINTS = {
+    "population": (POS, None), "volumePerPerson": (POS, None), "powerPerPerson": (POS, None), "interiorMassPerPerson": (0, None),
+    "insidePowerFraction": FRACTION,
+    "cylinderLengthToRotRadius": (POS, None), "tubeRadiusToRotRadius": POS_FRACTION, "oblateMinorToRotRadius": (POS, None),
+    "torusHabToRotRadius": (POS, 0.5), "dumbbellMinorToRotRadius": (POS, 0.5), "dumbbellMajorToMinorRadius": (POS, None),
+    "tubeMinToRotRadius": (-1, 1), "tubeMaxToRotRadius": POS_FRACTION,
+    "constantFloorHeight": (0, None), "variableFloorHeight": (0, None),
+    "stressPerDensity": (POS, None), "airPressure": (POS, None), "maxGravity": (POS, None),
+    "distanceBetweenVerticalCables": (0, None), "bridgeThickness": (POS, None),
+    "solarDistance": (POS, None), "shadedFraction": (0, 0.999), "electricFraction": FRACTION, "electricEfficiency": POS_FRACTION,
+    "electricSurfaceDensity": (0, None), "concentrationFactor": (POS, None), "outerReflectivity": POS_FRACTION,
+    "windowReflectivity": (0, 0.999), "windowAbsorptivity": (0, 0.999), "maxWindowTemperature": (POS, None),
+    "innerReflectivity": FRACTION, "surfaceIntensity": (POS, None), "lightSurfaceDensity": (0, None),
+    "maxLightVolumeFraction": POS_FRACTION, "maxCollectionToCoRotRadius": (0, None),
+    "hullSurfaceDensity": (0, None), "hullDensity": (POS, None), "hullConductivity": (POS, None), "hullSurfaceAbsorptivity": FRACTION,
+    "gapThickness": (0, None), "gapLocation": FRACTION, "innerGapEmissivity": POS_FRACTION, "outerGapEmissivity": POS_FRACTION,
+    "gapTransferCoeff": (0, None), "gapConductivity": (0, None),
+    "liquidDensity": (POS, None), "liquidHeatCapacity": (POS, None), "vaporLatentHeat": (POS, None),
+    "minHabTemp": (POS, None), "maxHabTemp": (POS, None),
+    "tempDiffFlow": (POS, None), "minTempDiffHabCoolant": (POS, None), "absorptionTransferCoeff": (POS, None),
+    "absorptionSurfaceDensity": (0, None), "maxCoolantVolumeFraction": POS_FRACTION,
+    "outgoingRelativeHumidity": POS_FRACTION, "innerSurfacePerPower": (POS, None), "windyVolumeFraction": POS_FRACTION,
+    "emissivity": POS_FRACTION, "skyTemp": (0, None), "emissionSurfaceDensity": (0, None),
+    "maxRadiatorToRotRadius": (POS, None), "maxRadiatorToCorotRadius": (POS, None),
+    "pumpEfficiency": POS_FRACTION, "minFrictionFactor": (POS, None),
+    "absorptionFrictionFraction": POS_FRACTION, "connectionFrictionFraction": POS_FRACTION, "emissionFrictionFraction": POS_FRACTION,
+    "maxFrictionFraction": POS_FRACTION,
+}
+
+
+def rawValue(v):
+    """A parameter value as plain data: a number, a boolean, or the name of an enum member."""
+    return v.name if isinstance(v, enum.Enum) else v
+
+
+def formMetadata(name, group, comment):
+    """type, default and limits of a parameter, for the form of the playground."""
+    default = getattr(DefaultInput, name)
+    if isinstance(default, enum.Enum):
+        return {"type": "enum", "default": default.name, "choices": [m.name for m in type(default)]}
+    if isinstance(default, bool):
+        return {"type": "bool", "default": default}
+    meta = {"type": "number", "default": webapi.DEFAULT_POPULATION if isinstance(default, list) else default}
+    if name in CONSTRAINTS:
+        low, high = CONSTRAINTS[name]
+    else:
+        low, high = 0, None
+        print("warning: %s has no entry in CONSTRAINTS, assuming a minimum of 0" % name)
+    meta["min"] = 0 if low == POS else low
+    if low == POS:
+        meta["exclusiveMin"] = True
+    meta["max"] = high
+    if group == "Geometry":  # "for Tube, DumbbellTube, and HalfTubeHalfDumbbell": the shapes that use the parameter
+        m = re.match(r"for ([A-Za-z, ]+)", comment)
+        if m:
+            shapes = [w for w in re.findall(r"[A-Za-z]+", m.group(1)) if w in ShapeType.__members__]
+            if shapes:
+                meta["appliesTo"] = shapes
+    return meta
+
+
 def parseParameters():
     """Reads DefaultInput from predefinedInputs.py: groups, names, source values and comments."""
     src = open(os.path.join(ROOT, "predefinedInputs.py"), encoding="utf-8").read()
@@ -64,6 +138,7 @@ def parseParameters():
                            "unit": unit.replace("**", "^"), "value": formatValue(getattr(DefaultInput, name))})
             if name in KEY_PARAMETERS:
                 params[-1]["key"] = True
+            params[-1].update(formMetadata(name, group, (m.group(3) or "").strip()))
     missing = set(KEY_PARAMETERS) - {p["name"] for p in params}
     if missing:
         raise Exception("KEY_PARAMETERS names unknown parameters: " + ", ".join(sorted(missing)))
@@ -88,19 +163,22 @@ def fmtNum(v):
     return "%g" % v
 
 
-def overrides(inp, params):
+def overrides(inp, params, raw=False):
+    """The parameters of an input that differ from the defaults, formatted for display or (raw) as plain values."""
     base = DefaultInput()
     out = {}
     for p in params:
         a, b = getattr(inp, p["name"]), getattr(base, p["name"])
         if a != b:
-            out[p["name"]] = formatValue(a)
+            out[p["name"]] = rawValue(a) if raw else formatValue(a)
     return out
 
 
 # ---------------------------------------------------------------- sets
-def buildSet(cls, setId, title, description, params, withSketch=True):
+def buildSet(cls, setId, title, description, params, withSketch=True, population=None):
     inp = cls()
+    if population is not None:
+        inp.population = population
     runs = []
     n = inp.numberRuns
     for iRun in range(n):
@@ -114,7 +192,7 @@ def buildSet(cls, setId, title, description, params, withSketch=True):
         if hab is None:
             runs.append({"label": label, "error": "model could not be computed"})
             continue
-        run = {"label": label, "overrides": overrides(inp, params)}
+        run = {"label": label, "overrides": overrides(inp, params), "values": overrides(inp, params, raw=True)}
         run.update(runResult(hab, inp))
         if withSketch:
             fileName = "%s_%d.png" % (setId, iRun)
@@ -200,9 +278,13 @@ def main():
     print("Shape scan (MediumInput geometry)...")
     shapeScan = buildShapeScan(MediumInput, params, 60)
 
+    print("Default habitat for the playground...")
+    default = buildSet(DefaultInput, "default", "Default", "The default parameters, for %s people." % fmtNum(webapi.DEFAULT_POPULATION),
+                       params, withSketch=False, population=webapi.DEFAULT_POPULATION)
+
     quantities = [{"key": k, "label": l, "group": g, "unit": u} for k, l, g, u, _ in QUANTITIES]
-    data = {"generated": time.strftime("%Y-%m-%d"), "params": params, "quantities": quantities,
-            "scan": scan, "shapeScan": shapeScan, "sets": sets}
+    data = {"generated": time.strftime("%Y-%m-%d"), "modelHash": copyModel(), "params": params, "quantities": quantities,
+            "scan": scan, "shapeScan": shapeScan, "sets": sets, "default": default}
     with open(os.path.join(DOCS, "data.js"), "w", encoding="utf-8") as f:
         f.write("// generated by docs/build.py on %s - do not edit\n" % data["generated"])
         f.write("window.SH_DATA = ")
@@ -211,6 +293,27 @@ def main():
     stampStartPage(data["generated"])
     figures.update()  # the energy flow diagram of the start page is drawn from the model
     print("wrote docs/data.js in %.0f s" % (time.time() - t0))
+
+
+def copyModel():
+    """Copies the model modules into docs/py/ for the playground and writes a manifest. Returns a hash of their content."""
+    os.makedirs(PY_DIR, exist_ok=True)
+    digest = hashlib.sha256()
+    for name in MODEL_FILES:
+        with open(os.path.join(ROOT, name), "rb") as f:
+            content = f.read().replace(b"\r\n", b"\n")
+        digest.update(name.encode() + b"\0" + content)
+        with open(os.path.join(PY_DIR, name), "wb") as f:
+            f.write(content)
+    for name in os.listdir(PY_DIR):  # no leftovers of modules that are no longer part of the model
+        if name.endswith(".py") and name not in MODEL_FILES:
+            os.remove(os.path.join(PY_DIR, name))
+    modelHash = digest.hexdigest()[:12]
+    with open(os.path.join(PY_DIR, "manifest.json"), "w", encoding="utf-8", newline="\n") as f:
+        json.dump({"hash": modelHash, "files": MODEL_FILES}, f, indent=1)
+        f.write("\n")
+    print("copied %d model files to docs/py/ (%s)" % (len(MODEL_FILES), modelHash))
+    return modelHash
 
 
 def stampStartPage(date):
