@@ -43,6 +43,38 @@ window.SH = (function () {
              DumbbellTube: 'Dumbbell with tube', HalfTubeHalfDumbbell: 'Half tube, half dumbbell' }[s] || s;
   }
 
+  // ---------- one habitat: status flags and key numbers ----------
+  // [flag, label if true, label if false]. naturalCooling is neither good nor bad.
+  const FLAG_LABELS = [
+    ['naturalCooling', 'Natural cooling', 'Active cooling needed'],
+    ['coolingPossible', 'Cooling possible', 'Cooling not possible'],
+    ['completeLighting', 'Complete lighting', 'Lighting reduced'],
+    ['fullMirrorCoRotation', 'Mirrors co-rotate', 'Mirrors partly stationary'],
+    ['fullPVCoRotation', 'PV co-rotates', 'PV partly stationary'],
+    ['belowCoRotationalRadius', 'Within co-rotational radius', 'Beyond co-rotational radius'],
+    ['rotationBelow3rpm', 'Rotation ≤ 3 rpm', 'Rotation > 3 rpm']
+  ];
+  function pills(flags) {
+    return el('div', { class: 'status' }, FLAG_LABELS.map(([k, yes, no]) => {
+      const ok = flags[k];
+      const neutral = (k === 'naturalCooling');
+      return el('span', { class: 'pill ' + (ok ? (neutral ? '' : 'good') : (neutral ? '' : 'warn')), text: ok ? yes : no });
+    }));
+  }
+  // The eight numbers shown first for a habitat, as a definition list. r: its results by quantity key.
+  function keyNumbers(r) {
+    return el('dl', { class: 'kv' }, [
+      ['Population', fmtPop(r.population), ''],
+      ['Total mass', fmt(r.totalMass, 3), 'kg'],
+      ['Rotational radius', fmt(r.rotationalRadius, 3), 'm'],
+      ['Rotation rate', fmt(r.rotationRate_rpm, 2), 'rpm'],
+      ['Floors', String(r.numberFloors), ''],
+      ['Mean ground gravity', fmt(r.averageGroundGravity, 3), 'm/s²'],
+      ['Mass per person', fmt(r.massPerPerson, 3), 'kg'],
+      ['Hull mass', fmt(r.hullMass, 3), 'kg']
+    ].map(([k, v, u]) => el('div', {}, [el('dt', { text: k }), el('dd', { html: v + (u ? '<small>' + u + '</small>' : '') })])));
+  }
+
   // ---------- theme ----------
   function tokens() {
     const cs = getComputedStyle(document.documentElement);
@@ -204,6 +236,6 @@ window.SH = (function () {
     Plotly.react(id, traces, layout(t, 'Interior volume [m³]', 'Mass per volume [kg/m³]'), CONFIG);
   }
 
-  return { $, el, fmt, fmtPop, shapeName, tokens, color, onThemeChange, axis, layout, CONFIG,
+  return { $, el, fmt, fmtPop, shapeName, FLAG_LABELS, pills, keyNumbers, tokens, color, onThemeChange, axis, layout, CONFIG,
            X_TITLES, SCAN_CHARTS, scanTraces, scanCharts, drawGravity, drawShapeScan };
 })();

@@ -15,7 +15,7 @@
     <a class="site-name" href="index.html">Space Habitats</a>
     <nav class="site-links" aria-label="Site">
       <a href="results.html" aria-current="page">Results</a>
-      <a href="playground.html" hidden>Playground</a>
+      <a href="playground.html">Playground</a>
       <a href="index.html#papers">Papers</a>
       <a href="https://github.com/RainerRolffs/SpaceHabitats">GitHub</a>
     </nav>
@@ -54,22 +54,8 @@
   </div>
   <ul class="set-lines" id="setLines"></ul>
 
-  <details class="all-params" id="allParams">
-    <summary id="allParamsSummary">All parameters with their defaults</summary>
-    <div class="all-params-body">
-      <div class="controls">
-        <div class="control-group"><span class="control-label">Input set</span><div class="chips" id="setChips"></div></div>
-        <div class="control-group" id="runGroup" hidden><span class="control-label">Run</span><div class="chips" id="runChips"></div></div>
-      </div>
-      <p class="small muted" id="setNote" style="margin-bottom:14px"></p>
-      <div class="table-wrap">
-        <table id="paramTable">
-          <thead><tr><th>Parameter</th><th>Value</th><th>Unit</th><th>Description</th></tr></thead>
-          <tbody></tbody>
-        </table>
-      </div>
-    </div>
-  </details>
+  <p class="more-link"><a id="allParamsLink" href="playground.html#preset=default">All parameters with their defaults</a>
+    open in the playground, where the form is the complete list.</p>
 </section>
 
 <section class="block" id="scan">
@@ -90,6 +76,7 @@
   <h3 style="margin:32px 0 12px">Where the cylinder reaches its limits</h3>
   <p class="prose small muted" style="margin-bottom:14px">The smallest size in the scan at which each condition first holds.</p>
   <ul class="limits" id="limits"></ul>
+  <p class="more-link"><a href="playground.html#preset=default">Try other parameters</a> in the playground.</p>
 </section>
 
 <section class="block" id="examples">
@@ -149,6 +136,9 @@
   const D = window.SH_DATA;
   const { $, el, fmt, fmtPop, shapeName } = SH;
   const code = name => '<code>' + name + '</code>';
+  // the name of a predefined model in the playground: "M.3" for the fourth run of the medium set, "proposal" for a single run
+  const presetId = (set, i) => set.runs.length > 1 ? set.id + '.' + i : set.id;
+  const playgroundLink = (set, run, text) => el('a', { class: 'play-link', href: 'playground.html#preset=' + presetId(set, set.runs.indexOf(run)), text: text || 'Open in playground' });
 
   $('#footerNote').textContent = 'Model results generated on ' + D.generated + ' with the code in the SpaceHabitats repository. Charts drawn with Plotly.';
 
@@ -203,18 +193,9 @@
   }
   (function setLines() {
     const population = D.params.find(p => p.name === 'population');
-    const showSet = id => {
-      inputState.set = id; inputState.run = 0;
-      renderSetChips(); renderRunChips(); renderParams();
-      const details = $('#allParams');
-      details.open = true;
-      details.scrollIntoView({ block: 'start' });
-    };
-    const line = (id, title, html) => {
-      const b = el('button', { class: 'linkbtn', type: 'button', text: 'Parameters of this set' });
-      b.addEventListener('click', () => showSet(id));
-      return el('li', {}, [el('b', { text: title }), el('span', { class: 'changes', html }), b]);
-    };
+    // the link opens the first habitat of the set in the playground, with only its changed parameters shown
+    const line = (id, title, html) => el('li', {}, [el('b', { text: title }), el('span', { class: 'changes', html }),
+      el('a', { href: 'playground.html#preset=' + id + '&changed=1', text: 'Parameters of this set' })]);
     const lines = [line('default', 'Default', 'Changes nothing. It drives the size scan, with ' + code('population') + ' = ' + population.value + '.')];
     for (const set of D.sets) {
       const c = setChanges(set);
@@ -226,56 +207,12 @@
         if (c.varying.length) html += (html ? '. ' : '') + 'Different per habitat: ' + c.varying.map(code).join(', ');
         html += '.';
       }
-      lines.push(line(set.id, set.title, html));
+      lines.push(line(presetId(set, 0), set.title, html));
     }
     $('#setLines').replaceChildren(...lines);
   })();
 
-  // ---------- all parameters (collapsed) ----------
-  const inputState = { set: 'default', run: 0 };
-  $('#allParamsSummary').textContent = 'All ' + D.params.length + ' parameters with their defaults';
-  function renderSetChips() {
-    const chips = $('#setChips');
-    const items = [{ id: 'default', title: 'Default' }].concat(D.sets.map(s => ({ id: s.id, title: s.title })));
-    chips.replaceChildren(...items.map(it => {
-      const b = el('button', { class: 'chip', type: 'button', 'aria-pressed': String(it.id === inputState.set), text: it.title });
-      b.addEventListener('click', () => { inputState.set = it.id; inputState.run = 0; renderSetChips(); renderRunChips(); renderParams(); });
-      return b;
-    }));
-  }
-  function renderRunChips() {
-    const set = D.sets.find(s => s.id === inputState.set);
-    const group = $('#runGroup');
-    const note = $('#setNote');
-    if (!set || set.runs.length < 2) { group.hidden = true; note.textContent = set ? set.description + ' Class ' + set.className + '.' : 'Class DefaultInput. A cylinder with the size scan over 500 populations.'; return; }
-    group.hidden = false;
-    note.textContent = set.description + ' Class ' + set.className + '. Runs are computed in order, so a change made in one run stays in place for the following runs.';
-    $('#runChips').replaceChildren(...set.runs.map((r, i) => {
-      const b = el('button', { class: 'chip', type: 'button', 'aria-pressed': String(i === inputState.run), text: r.label });
-      b.addEventListener('click', () => { inputState.run = i; renderRunChips(); renderParams(); });
-      return b;
-    }));
-  }
-  function renderParams() {
-    const set = D.sets.find(s => s.id === inputState.set);
-    const ov = set ? (set.runs[inputState.run].overrides || {}) : {};
-    const tbody = $('#paramTable tbody');
-    const rows = [];
-    let group = null;
-    for (const p of D.params) {
-      if (p.group !== group) { group = p.group; rows.push(el('tr', { class: 'group' }, [el('td', { colspan: '4', text: group })])); }
-      const changed = Object.prototype.hasOwnProperty.call(ov, p.name);
-      const val = changed ? '<span class="old">' + p.value + '</span><span class="new">' + ov[p.name] + '</span>' : p.value;
-      rows.push(el('tr', { class: changed ? 'changed' : '' }, [
-        el('td', {}, [el('code', { text: p.name })]),
-        el('td', { html: val }),
-        el('td', { class: 'unit', text: p.unit }),
-        el('td', { class: 'desc', text: p.comment })
-      ]));
-    }
-    tbody.replaceChildren(...rows);
-  }
-  renderSetChips(); renderRunChips(); renderParams();
+  $('#allParamsLink').textContent = 'All ' + D.params.length + ' parameters with their defaults';
 
   // ---------- size scan ----------
   const S = D.scan.series;
@@ -302,38 +239,15 @@
   })();
 
   // ---------- run cards ----------
-  const FLAG_LABELS = [
-    ['naturalCooling', 'Natural cooling', 'Active cooling needed'],
-    ['coolingPossible', 'Cooling possible', 'Cooling not possible'],
-    ['completeLighting', 'Complete lighting', 'Lighting reduced'],
-    ['fullMirrorCoRotation', 'Mirrors co-rotate', 'Mirrors partly stationary'],
-    ['fullPVCoRotation', 'PV co-rotates', 'PV partly stationary'],
-    ['belowCoRotationalRadius', 'Within co-rotational radius', 'Beyond co-rotational radius'],
-    ['rotationBelow3rpm', 'Rotation ≤ 3 rpm', 'Rotation > 3 rpm']
-  ];
-  function pills(run) {
-    return el('div', { class: 'status' }, FLAG_LABELS.map(([k, yes, no]) => {
-      const ok = run.flags[k];
-      const neutral = (k === 'naturalCooling');
-      return el('span', { class: 'pill ' + (ok ? (neutral ? '' : 'good') : (neutral ? '' : 'warn')), text: ok ? yes : no });
-    }));
-  }
+  const { FLAG_LABELS } = SH;
+  const pills = run => SH.pills(run.flags);
   // opts.tag: a label above the title. opts.note: a sentence below it.
   function runCard(set, run, opts) {
     opts = opts || {};
     const r = run.results;
     const img = el('div', { class: 'plate', title: 'Enlarge sketch' }, [el('img', { src: run.sketch, alt: 'Sketch of ' + run.label, loading: 'lazy' })]);
     img.addEventListener('click', () => openSketch(run));
-    const kv = el('dl', { class: 'kv' }, [
-      ['Population', fmtPop(r.population), ''],
-      ['Total mass', fmt(r.totalMass, 3), 'kg'],
-      ['Rotational radius', fmt(r.rotationalRadius, 3), 'm'],
-      ['Rotation rate', fmt(r.rotationRate_rpm, 2), 'rpm'],
-      ['Floors', String(r.numberFloors), ''],
-      ['Mean ground gravity', fmt(r.averageGroundGravity, 3), 'm/s²'],
-      ['Mass per person', fmt(r.massPerPerson, 3), 'kg'],
-      ['Hull mass', fmt(r.hullMass, 3), 'kg']
-    ].map(([k, v, u]) => el('div', {}, [el('dt', { text: k }), el('dd', { html: v + (u ? '<small>' + u + '</small>' : '') })])));
+    const kv = SH.keyNumbers(r);
     const btn = el('button', { class: 'btn', type: 'button', text: 'All results' });
     btn.addEventListener('click', () => openResults(set, run));
     const body = [];
@@ -342,7 +256,7 @@
     if (opts.note) body.push(el('p', { class: 'card-note', text: opts.note }));
     body.push(kv, pills(run));
     for (const rep of run.reports) body.push(el('p', { class: 'report', text: rep }));
-    body.push(btn);
+    body.push(el('div', { class: 'card-actions' }, [btn, playgroundLink(set, run)]));
     return el('article', { class: 'card' }, [img, el('div', { class: 'card-body' }, body)]);
   }
 
@@ -429,6 +343,7 @@
       b.addEventListener('click', () => openResults(set, r));
       return el('td', { class: 'num' }, [b]);
     }), [el('td', {})])));
+    rows.push(el('tr', {}, [el('td', { text: 'Playground' })].concat(set.runs.map(r => el('td', { class: 'num' }, [playgroundLink(set, r, 'Open')])), [el('td', {})])));
     tbody.replaceChildren(...rows);
     $('#shapeGravTitle').textContent = 'Ground gravity distribution, ' + set.title.toLowerCase();
     SH.drawGravity('shapeGravity', set.runs);

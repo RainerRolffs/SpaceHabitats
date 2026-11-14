@@ -34,8 +34,11 @@ Website (directory docs):
 
 - docs/index.html is the start page, with the overview and the papers. docs/results.html shows the results of the predefined input sets.
 
-- The numbers and sketches of the results page come from the model. They are rebuilt (docs/data.js and docs/sketches, about one minute) with
+- docs/playground.html runs the model in the browser: open a predefined habitat, change any parameter, see the results. It uses the copies of the model in docs/py, which the build writes, and it has to be opened through a web server (see below), not as a file.
+
+- The numbers and sketches of the results page come from the model. They are rebuilt (docs/data.js, docs/sketches and docs/py, about one minute) with
 	python docs/build.py
+Run this after every change to the model, or the playground computes with the old code. The tests check it.
 
 - The figures in the section "How the model works" of the start page are drawn by docs/figures.py, which the build also runs. To change them, edit that script and run
 	python docs/figures.py

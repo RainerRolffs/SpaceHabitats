@@ -277,12 +277,9 @@ td.best { color: var(--accent-ink); font-weight: 600; }
 .set-lines .changes code { color: var(--ink); }
 .set-lines .linkbtn { white-space: nowrap; font-size: .84rem; justify-self: start; }
 @media (max-width: 760px) { .set-lines li { grid-template-columns: 1fr; } }
-details.all-params { margin-top: 22px; border: 1px solid var(--line); background: var(--surface); }
-details.all-params > summary { cursor: pointer; padding: 12px 14px; font-family: var(--font-ui); font-weight: 600; font-size: .92rem; }
-details.all-params > summary:hover { background: var(--surface-2); }
-details.all-params[open] > summary { border-bottom: 1px solid var(--line); }
-.all-params-body { padding: 16px 14px 0; }
-.all-params-body .table-wrap { border-width: 1px 0 0; margin: 0 -14px; }
+.set-lines a { white-space: nowrap; font-size: .84rem; }
+.more-link { margin-top: 16px; font-family: var(--font-ui); font-size: .92rem; color: var(--ink-2); }
+.more-link a { font-weight: 600; }
 
 /* ---------- figures ---------- */
 .figure { background: var(--surface); border: 1px solid var(--line); padding: 18px 18px 8px; margin-bottom: 22px; min-width: 0; }
@@ -334,6 +331,8 @@ details.all-params[open] > summary { border-bottom: 1px solid var(--line); }
 .pill.warn { border-color: var(--warn); color: var(--warn); }
 .pill.warn::before { background: var(--warn); }
 .report { font-family: var(--font-ui); font-size: .82rem; color: var(--warn); }
+.card-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.play-link { font-family: var(--font-ui); font-size: .84rem; font-weight: 600; white-space: nowrap; }
 
 /* ---------- shape table with sketches ---------- */
 .shape-table { min-width: 940px; table-layout: fixed; }

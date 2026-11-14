@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Playground · Space Habitats</title>
+<meta name="description" content="Change any parameter of the space habitat model and see its results. The model runs in your browser.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..125,400..700&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="site.css">
+<link rel="stylesheet" href="playground.css">
+</head>
+<body class="workbench">
+
+<header class="site-header">
+  <div class="site-bar">
+    <a class="site-name" href="index.html">Space Habitats</a>
+    <nav class="site-links" aria-label="Site">
+      <a href="results.html">Results</a>
+      <a href="playground.html" aria-current="page">Playground</a>
+      <a href="index.html#papers">Papers</a>
+      <a href="https://github.com/RainerRolffs/SpaceHabitats">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<div class="statebar">
+  <div class="state-model"><b id="modelName"></b><span id="changeCount"></span></div>
+  <div class="state-actions">
+    <button class="btn drawer-only" id="toggleForm" type="button" aria-expanded="false" aria-controls="formPane">Parameters</button>
+    <button class="btn" id="openModel" type="button">Open model</button>
+    <button class="btn" id="resetModel" type="button">Reset</button>
+    <button class="btn" id="copyLink" type="button">Copy link</button>
+  </div>
+  <div class="state-status loading" id="status" role="status">Loading the model…</div>
+</div>
+
+<main class="bench">
+  <aside class="form-pane" id="formPane" aria-label="Parameters">
+    <div class="drawer-head drawer-only"><b>Parameters</b><button class="btn" id="closeForm" type="button">Close</button></div>
+    <div id="formHost"></div>
+  </aside>
+  <div class="form-backdrop" id="formBackdrop"></div>
+
+  <div class="right-pane" id="rightPane">
+    <section class="view-part" aria-label="Habitat">
+      <img id="sketch" alt="" hidden>
+      <p class="no-sketch" id="noSketch" hidden>No sketch is stored for this model.</p>
+      <p class="view-note" id="viewNote"></p>
+      <div class="corner"><button class="btn small" id="expandView" type="button">Expand</button></div>
+    </section>
+    <div class="divider" id="divider" role="separator" aria-orientation="horizontal" aria-label="Height of the habitat view" aria-valuemin="15" aria-valuemax="80" aria-valuenow="46" tabindex="0"></div>
+    <section class="result-part" aria-label="Results">
+      <div class="corner"><button class="btn small" id="expandResults" type="button">Expand</button></div>
+      <div class="result-host" id="resultHost"></div>
+    </section>
+  </div>
+</main>
+
+<dialog id="picker" class="picker"></dialog>
+<div class="toast" id="toast" role="status" hidden></div>
+<noscript><p class="noscript">The playground needs JavaScript: it runs the model in your browser.</p></noscript>
+
+<script src="data.js"></script>
+<script src="js/charts.js"></script>
+<script type="module" src="js/workbench.js"></script>
+</body>
+</html>

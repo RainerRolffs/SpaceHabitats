@@ -1,7 +1,7 @@
 # Website, playground and flight mode: implementation plan
 
-Status: milestone 0 is built (2026-11-13), on the branch `playground`. Milestones 1 to 8
-are open. Written 2026-11-12. Revised the same day: three
+Status: milestones 0 (2026-11-13) and 1 (2026-11-14) are built, on the branch `playground`.
+Milestones 2 to 8 are open. Written 2026-11-12. Revised the same day: three
 separate pages with a start page, a workbench layout for the playground, and flight
 as an overlay. Revised 2026-11-13: the results page is shortened.
 
@@ -83,7 +83,7 @@ Verified library versions on 2026-11-12:
 
 | Library | Version | URL base |
 |---|---|---|
-| Pyodide | 314.0.7 | `https://cdn.jsdelivr.net/pyodide/v314.0.7/full/` |
+| Pyodide | 314.0.7, Python 3.14.2 | `https://cdn.jsdelivr.net/pyodide/v314.0.7/full/` |
 | three.js | 0.187.0 | `https://cdn.jsdelivr.net/npm/three@0.187.0/` |
 | three-mesh-bvh, milestone 7 only | 0.9.18 | `https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.9.18/` |
 | Plotly | 3.1.0 | `https://cdnjs.cloudflare.com/ajax/libs/plotly.js/3.1.0/` |
@@ -537,6 +537,38 @@ precision. A parameter change updates the results in under 100 ms after Pyodide 
 loaded. Measure and record the actual Pyodide start time and per-habitat time here,
 because the scan design in milestone 4 depends on them. Natively one habitat takes
 0.2 to 0.8 ms.
+
+Built on 2026-11-14. Measured in the browser pane of the Claude desktop app (Chromium) on
+the development machine, with the files already in the browser cache:
+
+| What | Measured |
+|---|---|
+| Pyodide and model start, from worker creation to ready | 1.4 to 2.7 s |
+| One habitat, the 29 predefined models | median 2.6 ms, slowest 13 ms |
+| One habitat of 2.5e13 people, the largest of the default scan | 123 ms |
+| Worker round trip on top of the model time | about 0.2 ms |
+| Edit to new results on screen | the 150 ms pause plus the model time |
+
+The first start without cache was not measured. A scan of 100 sizes should take well
+under 2 s; only the largest sizes are slow, because they have the most floors.
+
+How the build differs from the text above:
+
+- The worker is a module worker and imports `pyodide.mjs`. Loading `pyodide.js` with
+  `importScripts` failed in a test.
+- The layout of the workbench is in its own stylesheet `docs/playground.css`.
+- `data.js` holds the default habitat for 10,000 people as `default`, without a sketch,
+  and per run the raw parameter values as `values`, next to the formatted `overrides`.
+- `webapi.compute` refuses three combinations of inputs before the model runs: floor
+  heights that add up to zero or a negative variable part (the model would never
+  finish), `maxHabTemp` not above `minHabTemp`, and window reflectivity plus
+  absorptivity of 1 or more. If the model still does not answer within 20 s, the page
+  replaces the worker.
+- The test that `docs/py/` equals the model (milestone 8, item 3) is already in
+  `test_webapi.py`, and "Open in playground" (milestone 8, item 1) is on every card and
+  in the shape table of the results page.
+- The acceptance asks for results within 100 ms of a change, item 7 for a pause of
+  150 ms before computing. The pause is kept.
 
 ### Milestone 2: geometry export. Size M
 
