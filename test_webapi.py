@@ -64,8 +64,10 @@ class TestCompute(unittest.TestCase):
                 self.assertEqual(scene["rotationalRadius"], hab.shape.rotationalRadius)
                 self.assertEqual(scene["rotationRate"], hab.structure.rotationRate)
                 self.assertAlmostEqual(scene["rotationRate"] ** 2 * scene["rotationalRadius"], inp.maxGravity)
-                for key in ["rotationalRadius", "collectionRadius", "emissionRadius", "emissionLength"]:
+                for key in ["rotationalRadius", "collectionRadius", "emissionRadius", "emissionLength", "hullHalfHeight"]:
                     self.assertGreaterEqual(scene["boundingRadius"], scene[key], key)
+                self.assertEqual(scene["hullHalfHeight"], webapi.hullHalfHeight(hab.shape))
+                self.assertGreater(scene["hullHalfHeight"], 0)
 
     def test_friction_optimization(self):
         res = webapi.compute({"isFrictionOptimized": True, "population": 1e6})

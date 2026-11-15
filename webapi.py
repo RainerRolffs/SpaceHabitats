@@ -394,6 +394,7 @@ def scene(hab, inp):
         "collectionRadius": hab.collectionRadius,
         "emissionRadius": hab.emission.emissionRadius,
         "emissionLength": hab.connection.emissionLength,
+        "hullHalfHeight": halfHeight,  # the hull ends this far from the centre along the rotation axis
         # a sphere around the centre that holds hull, mirrors (a paraboloid half as deep as its radius), PV ring and radiator
         "boundingRadius": max(math.hypot(hab.shape.rotationalRadius, halfHeight),
                               math.hypot(hab.collectionRadius, hab.lightRadius / 2),

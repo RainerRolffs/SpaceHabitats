@@ -30,6 +30,9 @@ The size can be overriden by command-line arguments
 - The tests are run with
 	python -m unittest
 
+- The flight physics of the playground (docs/js/flightcore.js) has its own tests, which need Node.js:
+	node --test "docs/js/test/*.test.js"
+
 Website (directory docs):
 
 - docs/index.html is the start page, with the overview and the papers. docs/results.html shows the results of the predefined input sets.

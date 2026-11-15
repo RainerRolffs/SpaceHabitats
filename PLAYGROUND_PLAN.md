@@ -1,7 +1,7 @@
 # Website, playground and flight mode: implementation plan
 
-Status: milestones 0 (2026-11-13), 1, 2, 3 and 4 (2026-11-14) are built, on the branch `playground`.
-Milestones 5 to 8 are open. Written 2026-11-12. Revised the same day: three
+Status: milestones 0 (2026-11-13), 1, 2, 3, 4 (2026-11-14) and 5 (2026-11-15) are built, on the branch
+`playground`. Milestones 6 to 8 are open. Written 2026-11-12. Revised the same day: three
 separate pages with a start page, a workbench layout for the playground, and flight
 as an overlay. Revised 2026-11-13: the results page is shortened.
 
@@ -401,7 +401,7 @@ geometry(params: dict, resolution: int, ground: str) -> list   # mesh parts
   reports: [str, ...],
   gravity: {gravity: [...], groundFraction: [...], floorVolume: [...], hullArea: [...]},
   scene:   {rotationRate, rotationalRadius, coRotationalRadius, lightRadius,
-            collectionRadius, emissionRadius, emissionLength, boundingRadius} }
+            collectionRadius, emissionRadius, emissionLength, hullHalfHeight, boundingRadius} }
 ```
 
 On an exception it returns `{ok: false, error: {type, message, parameterHint}}`.
@@ -779,6 +779,45 @@ Acceptance: tests for coasting in a straight line, constant-thrust motion agains
 closed-form solution, frame conversion round trips, and energy consistency at time
 warp 1 and 1000.
 
+Built on 2026-11-15. How it was checked:
+
+- `node --test "docs/js/test/*.test.js"` runs 20 tests, all pass, with Node 24. They cover
+  the four cases of the acceptance and also: thrust and turning in the ship frame, a
+  point of the hull at rest in the co-rotating frame, the readouts, the named starts,
+  the default throttle stopping the default approach in 20 s, scenes from 15 m to
+  40,000 km, and the automatic drop of the warp.
+- Energy: a ship thrusts for 600 s and turns every 100 s, once at warp 1 and once at
+  warp 1000. In both flights the gain of kinetic energy equals the work of the thrust,
+  and position and velocity at the end agree, each to nine digits. Coasting keeps the
+  kinetic energy exactly.
+- Not checked: the module in a browser. No page loads it before milestone 6.
+
+How the build differs from the text above and from section 7:
+
+- The test command needs a file pattern. Node 24 no longer takes a directory after `--test`.
+- "Parked at the hub" needs to know where the hull ends on the axis. `webapi.scene`
+  gained `hullHalfHeight` for it, so the model hash changed. The start lies a tenth of
+  the rotational radius beyond the hull, on the side of the Sun. For a torus the axis
+  does not cross the hull, and the ship is then just above the plane of the ring's top.
+- Vectors are arrays `[x, y, z]`, quaternions `[x, y, z, w]` as in three.js. The body
+  frame of the ship is that of a three.js camera: -z forward, +x right, +y up. Every
+  function returns new values and changes none of its arguments.
+- The velocity in the co-rotating frame is given in the axes of that frame, so it is
+  rotated by the hull angle after omega cross r is taken off.
+- The nine throttle levels are the default times 0.01, 0.03, 0.1, 0.3, 1, 3, 10, 30 and
+  100. The default is key 5 and exactly the approach speed divided by 20 s, not rounded.
+- Warp drop, where 7.4 leaves room: "within one bounding radius" is taken as closer to
+  the centre than the bounding radius. The closest approach counts only while the ship
+  comes nearer, and however far the pass is. `warpAllowed` answers for any warp, so the
+  overlay can also refuse to raise it.
+- While coasting, the step is cut exactly where the warp has to drop, and the rest of
+  the picture runs at warp 1. With thrust the warp is checked after every sub-step of
+  0.1 s. Without such a check the sub-steps would be idle, because constant thrust is
+  exact over any step.
+- `closestApproach` in the readouts is empty while a thruster fires. For a ship that
+  flies away or stands still it is the present range, at time zero.
+- Pause is left to the overlay: it does not call `advance`.
+
 ### Milestone 6: flight overlay. Size L
 
 1. The overlay of 3.5: "Fly" in the viewer opens it, the canvas moves into it, the
@@ -949,7 +988,7 @@ kilometres, and mirrors can be much larger than the hull. Four measures cover th
 | `webapi.py` | `test_webapi.py`: presets equal the normal path, errors are returned, not raised |
 | `geometry.py` | `test_geometry.py`: seven shapes times three ground modes, finite and within budget |
 | Sketch refactor | Existing `test_sketch.py`, plus a visual comparison with `docs/sketches/` |
-| Flight physics | `node --test docs/js/test/` on `flightcore.js`, no dependencies |
+| Flight physics | `node --test "docs/js/test/*.test.js"` on `flightcore.js`, no dependencies |
 | Pages | Manual checklist per milestone: every link of the start page and header works, every preset opens from the picker and from the results page, an invalid input shows a message, URL links restore state, the flight overlay opens and closes cleanly |
 | Layout | The workbench at 1920, 1280 and 400 px width, in light and dark theme |
 | Performance | Record Pyodide start time, compute time, scan time and frame rate at the end of milestones 1, 3, 4 and 6 |
