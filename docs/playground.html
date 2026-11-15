@@ -73,6 +73,7 @@
           </div>
         </details>
         <button class="btn small" id="frameView" type="button" title="Move the camera so that everything shown fits">Frame habitat</button>
+        <button class="btn small fly" id="flyButton" type="button" title="Fly to this habitat like an approaching spaceship" disabled>Fly</button>
       </div>
       <div class="corner"><button class="btn small" id="expandView" type="button">Expand</button></div>
     </section>
@@ -84,6 +85,7 @@
   </div>
 </main>
 
+<div id="flight" hidden></div>
 <dialog id="picker" class="picker"></dialog>
 <div class="toast" id="toast" role="status" hidden></div>
 <noscript><p class="noscript">The playground needs JavaScript: it runs the model in your browser.</p></noscript>
@@ -108,7 +110,8 @@
 <script type="importmap">
 { "imports": {
     "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.min.js",
-    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/" } }
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/",
+    "three-mesh-bvh": "https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.9.18/build/index.module.js" } }
 </script>
 <script src="data.js"></script>
 <script src="js/charts.js"></script>

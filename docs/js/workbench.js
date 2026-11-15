@@ -1,6 +1,6 @@
 // The playground: opens a predefined model, lets every parameter be changed and shows the habitat in 3D and the
 // results of the model, which runs in a web worker. This module holds the state and connects form, picker, results,
-// 3D view and the model.
+// 3D view, flight overlay and the model.
 import { createModel } from './model-client.js';
 import { createForm, formatValue, parseValue } from './form.js';
 import { createPicker } from './picker.js';
@@ -36,8 +36,10 @@ for (const set of [D.default].concat(D.sets)) {
 const presetById = id => presets.find(p => p.id === id);
 
 // ---------- state ----------
-// computed: the parameter values of the latest valid results, and the key of their geometry
-const state = { preset: null, values: {}, tab: 'summary', shown: null, shownName: '', modelReady: false, computed: null };
+// computed: the parameter values of the latest valid results, the key of their geometry and their scene sizes
+// fly: whether the flight overlay is open, and its initial conditions (null: the default approach)
+const state = { preset: null, values: {}, tab: 'summary', shown: null, shownName: '', modelReady: false, computed: null,
+                fly: { open: false, start: null } };
 const changedNames = () => D.params.map(p => p.name).filter(n => state.values[n] !== state.preset.base[n]);
 
 // ---------- parts ----------
@@ -98,7 +100,7 @@ async function compute() {
       form.setModelError(null);
       show(result, name);
       setStatus('ready', 'Model ready · ' + (result.ms < 10 ? result.ms.toFixed(1) : Math.round(result.ms)) + ' ms');
-      state.computed = { values, key: result.scene.geometryKey };
+      state.computed = { values, key: result.scene.geometryKey, scene: result.scene };
       scan.setParams(values);
       view.stale = false;
       updateView();
@@ -122,7 +124,10 @@ async function compute() {
 // or when the fineness changes. The scene shown stays until the new one is there.
 //   shown, asked: key and resolution of the scene on screen and of the one under way
 //   reset: the next scene is framed from the standard direction     stale: the parameters have no solution
-const view = { viewer: null, shown: null, asked: null, reset: true, stale: false, error: null };
+//   info: scene sizes and solar distance of the scene on screen, which a flight needs
+//   flight: the overlay (flight.js)     flying: it is open     flyPending: a link asked to open it
+const view = { viewer: null, shown: null, asked: null, reset: true, stale: false, error: null,
+               info: null, flight: null, flying: false, flyPending: false };
 const viewOptions = { mirror: true, pv: true, radiator: true, helper: true, fine: false };
 try { Object.assign(viewOptions, JSON.parse(localStorage.getItem('sh-view') || '{}')); } catch (e) { /* storage is optional */ }
 const VIEW_GROUPS = ['mirror', 'pv', 'radiator', 'helper'];
@@ -149,7 +154,8 @@ function showSketch() {
 async function updateView() {
   if (!view.viewer || !state.computed) return;
   const resolution = viewOptions.fine ? FINE_RESOLUTION : RESOLUTION;
-  const want = state.computed.key + '/' + resolution;
+  const computed = state.computed;
+  const want = computed.key + '/' + resolution;
   if (want === view.shown) {
     if (view.reset) view.viewer.setScene(null, { reset: true });
     view.reset = false;
@@ -158,13 +164,15 @@ async function updateView() {
   if (want === view.asked) return;
   view.asked = want;
   try {
-    const scene = await model.geometry(state.computed.values, { resolution });
+    const scene = await model.geometry(computed.values, { resolution });
     if (scene.superseded) return;
     if (!scene.ok) throw new Error(scene.error.message);
     view.viewer.setScene(scene, { reset: view.reset });
     view.reset = false;
     view.error = null;
     view.shown = want;
+    view.info = { scene: computed.scene, solarDistance: computed.values.solarDistance };
+    flightReady();
     $('#viewTools').hidden = false;
     $('#viewPart').classList.add('has-3d');
     $('#view3d').title = scene.triangles.toLocaleString('en-US') + ' triangles, computed in ' + Math.round(scene.ms) + ' ms';
@@ -181,10 +189,52 @@ import('./viewer.js').then(module => {
   for (const group of VIEW_GROUPS) view.viewer.setVisible(group, viewOptions[group]);
   window.SH_VIEWER = view.viewer;   // for the browser console
   updateView();
+  loadFlight();
 }).catch(error => {
   view.error = error.message;
   updateViewNote();
 });
+
+// ---------- flight ----------
+// The overlay flies to the habitat that the view shows. It loads after the viewer. While it is open the parameters
+// stay as they are, with one exception: the pilot may choose hull or floors, which is the parameter plotHullGround.
+// The link holds the flag `fly` and the initial conditions.
+function flightReady() {
+  const ready = !!(view.flight && view.info);
+  $('#flyButton').disabled = !ready;
+  if (ready && view.flyPending) { view.flyPending = false; openFlight(); }
+}
+function openFlight() {
+  if (!view.flight || !view.info || view.flying) return;
+  view.flying = true;
+  state.fly.open = true;
+  drawer(false);
+  view.flight.open({
+    name: state.preset.name + (changedNames().length ? ', changed' : ''),
+    scene: view.info.scene, solarDistance: view.info.solarDistance, start: state.fly.start, helper: viewOptions.helper,
+    ground: state.values.plotHullGround
+  });
+  writeUrl();
+}
+function loadFlight() {
+  import('./flight.js').then(module => {
+    view.flight = module.createFlight($('#flight'), view.viewer, {
+      onStart(start) { state.fly.start = start.id === 'sunward' ? null : start; writeUrl(); },
+      onClose() {
+        view.flying = false;
+        state.fly.open = false;
+        view.viewer.setVisible('helper', viewOptions.helper);
+        writeUrl();
+        $('#flyButton').focus();
+      },
+      link() { writeUrl(); return location.href; },
+      setGround(value) { form.setValue('plotHullGround', value); }
+    });
+    window.SH_FLIGHT = view.flight;   // for the browser console
+    flightReady();
+  }).catch(error => { $('#flyButton').title = 'The flight mode could not load: ' + error.message; });
+}
+$('#flyButton').addEventListener('click', openFlight);
 
 // the tools in the corner of the view
 function saveViewOptions() {
@@ -235,7 +285,14 @@ function openPreset(preset, values, undo) {
   }
 }
 
-// ---------- URL state: #preset=M.3&population=50000&changed=1&tab=scan ----------
+// ---------- URL state: #preset=M.3&population=50000&changed=1&tab=scan&fly=1&flyStart=rim ----------
+// A flight that does not start with the default approach adds flyStart, the id of a named start, or for free
+// initial conditions flyStart=custom&flyFrame=inertial&flyPos=x,y,z&flyVel=vx,vy,vz in metres and m/s. With
+// flyFrame=rotating the numbers are cylindrical and turn with the hull: radius, angle in degrees, height, and the
+// velocity against the hull as radial, tangential, axial. flyAssist names an assist that is on at the start (stop,
+// match or hold), flyLook=along lets the ship look along the rotation instead of at the centre.
+const URL_FLAGS = ['preset', 'changed', 'tab', 'fly', 'flyStart', 'flyFrame', 'flyPos', 'flyVel', 'flyAssist', 'flyLook'];
+const urlNumber = x => String(Number(x.toPrecision(9)));
 let written = null;
 function writeUrl() {
   const q = new URLSearchParams();
@@ -243,6 +300,18 @@ function writeUrl() {
   for (const name of changedNames()) q.set(name, formatValue(PARAMS[name], state.values[name]));
   if (form.changedOnly) q.set('changed', '1');
   if (state.tab !== 'summary') q.set('tab', state.tab);
+  if (state.fly.open || view.flyPending) q.set('fly', '1');
+  const start = state.fly.start;
+  if (start) {
+    q.set('flyStart', start.id);
+    if (start.id === 'custom') {
+      q.set('flyFrame', start.frame);
+      q.set('flyPos', start.position.map(urlNumber).join(','));
+      q.set('flyVel', start.velocity.map(urlNumber).join(','));
+      if (start.assist) q.set('flyAssist', start.assist);
+      if (start.look === 'along') q.set('flyLook', 'along');
+    }
+  }
   written = '#' + q.toString();
   if (location.hash !== written) history.replaceState(null, '', written);
 }
@@ -251,7 +320,7 @@ function readUrl() {
   const preset = presetById(q.get('preset')) || presetById(START_PRESET) || presets[0];
   const values = {}, ignored = [];
   for (const [name, text] of q) {
-    if (['preset', 'changed', 'tab'].includes(name)) continue;
+    if (URL_FLAGS.includes(name)) continue;
     const r = PARAMS[name] ? parseValue(PARAMS[name], text) : { error: 'unknown' };
     if (r.error) ignored.push(name); else values[name] = r.value;
   }
@@ -260,11 +329,19 @@ function readUrl() {
   state.tab = results.tab;
   scan.setActive(state.tab === 'scan');
   form.setChangedOnly(q.get('changed') === '1');
+  // the flight: its initial conditions, and whether to open it as soon as the 3D view shows the habitat
+  const vector = text => (text || '').split(',').map(Number);
+  const flyStart = q.get('flyStart');
+  state.fly.start = !flyStart ? null
+    : flyStart === 'custom' ? { id: 'custom', frame: q.get('flyFrame') === 'rotating' ? 'rotating' : 'inertial', position: vector(q.get('flyPos')), velocity: vector(q.get('flyVel')),
+                                assist: q.get('flyAssist'), look: q.get('flyLook') }
+    : { id: flyStart };
+  view.flyPending = q.get('fly') === '1';
   openPreset(preset, values, false);
   if (q.get('preset') && preset.id !== q.get('preset')) toast('The link names a model that does not exist: ' + q.get('preset') + '. Opened ' + preset.name + ' instead.');
   else if (ignored.length) toast('Ignored from the link: ' + ignored.join(', ') + '.');
 }
-window.addEventListener('hashchange', () => { if (location.hash !== written) readUrl(); });
+window.addEventListener('hashchange', () => { if (location.hash !== written && !view.flying) readUrl(); });
 
 // ---------- state bar ----------
 $('#openModel').addEventListener('click', () => picker.open(state.preset.id));

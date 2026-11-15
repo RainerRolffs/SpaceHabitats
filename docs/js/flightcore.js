@@ -12,11 +12,19 @@
 //                 commanded acceleration in m/s2, thrust direction in the body frame (unit vector or zero),
 //                 time, simulated seconds per real second
 //   scene         the `scene` of webapi.compute: rotationRate, rotationalRadius, boundingRadius, hullHalfHeight
+//   start         initial conditions {frame, position, velocity, assist, look}. frame 'inertial': x, y, z and
+//                 vx, vy, vz. frame 'rotating': cylindrical coordinates that turn with the hull, position
+//                 [radius m, angle degrees, height m], velocity against the hull [radial, tangential, axial] m/s
+//   assist        null, 'stop' (brake against the centre), 'match' (brake against the hull) or 'hold' (keep
+//                 the place in the hull frame)
+//   surface       the nearest surface {distance, point, corotating}, found by the viewer
 //
 //   createState(values)                      a state, missing fields filled in
 //   step(state, dt)                          the state dt simulated seconds later, exact for constant thrust
+//   stepAssisted(state, dt, assist, omega)   the same with an assist, also exact
 //   advance(state, frameSeconds, options)    one picture later: warp, step cap and automatic warp drop of 7.3 and 7.4
-//   acceleration(state)                      the commanded acceleration in I
+//   acceleration(state)                      the acceleration the pilot commands, in I
+//   thrustAcceleration(state, assist, omega) what the thrusters deliver for pilot and assist together, in m/s2
 //   isThrusting(state)
 //   thrustDirection(keys)                    body-frame thrust from {forward, back, left, right, up, down}
 //   turn(q, yaw, pitch, roll)                the orientation after turning about the ship's own axes
@@ -24,14 +32,25 @@
 //   rotate(q, vector)                        a body-frame vector in I
 //   toRotating({r, v}, omega, t)             position and velocity in R, from those in I
 //   toInertial({r, v}, omega, t)             and back
-//   readouts(state, scene)                   what the HUD shows (7.6)
+//   toCylindrical({r, v})                    {position, velocity} in cylindrical coordinates about z
+//   fromCylindrical(position, velocity)      and back
+//   readouts(state, scene, options)          what the HUD shows (7.6)
 //   closestApproach(r, v)                    {distance, time} of the closest approach to the centre if coasting
 //   habitatData(scene)                       rotation rate in rpm, rim speed, rotational radius
 //   sceneSize(scene)                         the lengths and rates everything below is derived from
 //   throttleLevels(scene)                    the nine accelerations of the keys 1 to 9
-//   warpAllowed(state, scene, warp)          whether this warp may be used here
+//   warpAllowed(state, scene, warp, assist)  whether this warp may be used here
 //   namedStarts(scene)                       the named initial conditions of 7.5
+//   startMotion(start, scene)                {r, v} in I at time zero for a start
+//   describeMotion({r, v}, frame, scene)     {position, velocity} of a start in the given frame
 //   initialState(start, scene)               the state a flight starts with
+//   insideDepth(scene), atRadius(state, radius, omega)   for the start inside the hull
+//   contactMargin(scene)                     how near a surface counts as contact
+//   touching(state, surface, omega, margin)  whether the ship holds on to the surface
+//   carry(state, dt, omega)                  the state of a ship that is carried along by a surface
+//   land(state, from, hit, omega, margin)    the state of a ship that flew into a surface: stopped just before it
+//   guideSteps(scene)                        the three steps of the guided approach, with their targets
+//   guideCheck(step, readouts)               which targets of a step are met
 
 export const STANDARD_GRAVITY = 9.80665;   // m/s2, one g of the HUD
 export const COMFORT_LIMIT_G = 3;          // the HUD marks commanded accelerations above this
@@ -48,6 +67,13 @@ export const FAR_DISTANCE = 30;            // bounding radii, for the far view
 export const FAR_ELEVATION = Math.PI / 6;  // above the rotation plane
 export const RIM_DISTANCE = 1.2;           // rotational radii, for riding the rim
 export const HUB_MARGIN = 0.1;             // rotational radii above the hull, for parking at the hub
+export const EYE_HEIGHT = 1.7;             // m above the floor at which the start inside puts the ship
+export const INSIDE_DEPTH = [0.3, 0.05];   // the start inside lies this far inside the rim: of the hull's half height, at most of the rotational radius
+export const ASSISTS = ['stop', 'match', 'hold'];
+export const ASSIST_FRAME_SECONDS = 1 / 60;   // the step for which the thrust of an assist is quoted in the HUD
+export const GUIDE_SPEED = 0.02;           // of the approach speed, or of the rim speed: what counts as stopped
+export const GUIDE_RANGE = 3;              // bounding radii: where the first step of the guide wants the ship
+export const GUIDE_RIM = [1.1, 1.5];       // rotational radii from the axis: where riding the rim is asked for
 
 // ---- vectors and quaternions ----
 
@@ -171,26 +197,137 @@ export function step(state, dt) {
   });
 }
 
+// ---- assists (milestone 7) ----
+// 'stop' brakes the velocity against the centre, 'match' the velocity against the hull, each with the throttle of
+// the pilot and only while no thruster is fired by hand. 'hold' also brakes against the hull, and while the pilot
+// thrusts it cancels centrifugal and Coriolis force, so the ship flies in the hull frame as if the habitat stood
+// still. The braking against the hull is done in cylindrical coordinates: the speed around the axis is taken away
+// while the distance from the axis stays, so a ship that stands still beside the rim is spun up where it is and
+// not carried off. A ship at rest against the hull is turned with it exactly, attitude included: it does not drift.
+
+// What pilot and assist ask for during a step of dt: an acceleration a, meant in one of three ways.
+//   'inertial'   in the axes of I
+//   'hull'       in the frame that turns with the hull, in the axes of I at the start of the step
+//   'cylinder'   [radial, tangential, axial] against the hull
+function command(state, assist, omega, dt) {
+  const manual = acceleration(state);
+  const thrusting = isThrusting(state);
+  const brake = velocity => {
+    const speed = length(velocity);
+    return speed > 0 && dt > 0 ? scale(velocity, -Math.min(state.throttle, speed / dt) / speed) : [0, 0, 0];
+  };
+  if (assist === 'hold' && thrusting) return { frame: 'hull', a: manual };
+  if ((assist === 'hold' || assist === 'match') && !thrusting && omega !== 0) {
+    const radius = Math.hypot(state.r[0], state.r[1]);
+    // on the axis there is no direction around it: the brake is a straight one in the hull frame
+    if (!(radius > 1e-9)) return { frame: 'hull', a: brake(sub(state.v, omegaCross(omega, state.r))) };
+    return { frame: 'cylinder', a: brake(againstHull(state, omega)) };
+  }
+  if (assist && !thrusting) return { frame: 'inertial', a: brake(state.v) };
+  return { frame: 'inertial', a: manual };
+}
+
+// the velocity against the hull as [radial, tangential, axial]
+function againstHull(state, omega) {
+  const radius = Math.hypot(state.r[0], state.r[1]);
+  const c = state.r[0] / radius, s = state.r[1] / radius;
+  return [c * state.v[0] + s * state.v[1], c * state.v[1] - s * state.v[0] - omega * radius, state.v[2]];
+}
+
+// the acceleration in I that gives the acceleration aR in the frame turning with the hull: Coriolis and centripetal part added
+function inertialAcceleration(state, aR, omega) {
+  const against = sub(state.v, omegaCross(omega, state.r));
+  return add(aR, add(scale(omegaCross(omega, against), 2), [-omega * omega * state.r[0], -omega * omega * state.r[1], 0]));
+}
+
+// A step in the frame that turns with the hull, with the constant acceleration aR there. Exact. The ship turns with the frame.
+function stepRotating(state, dt, aR, omega) {
+  const against = sub(state.v, omegaCross(omega, state.r));
+  const place = add(state.r, add(scale(against, dt), scale(aR, 0.5 * dt * dt)));
+  const speed = add(against, scale(aR, dt));
+  const angle = omega * dt;
+  return Object.assign({}, state, {
+    r: rotateZ(place, angle),
+    v: rotateZ(add(speed, omegaCross(omega, place)), angle),
+    q: angle ? quatNormalize(quatMultiply(quatAxisAngle([0, 0, 1], angle), state.q)) : state.q,
+    t: state.t + dt,
+  });
+}
+
+// A step in cylindrical coordinates against the hull, with the constant accelerations a = [radial, tangential,
+// axial]. Distance from the axis and height move as on a straight line, the speed around the axis changes evenly,
+// and the angle follows from it. The ship turns with its angle, so it keeps facing the habitat the same way.
+function stepCylinder(state, dt, a, omega) {
+  const radius = Math.hypot(state.r[0], state.r[1]);
+  const [outward, around, upward] = againstHull(state, omega);
+  const radius2 = radius + outward * dt + 0.5 * a[0] * dt * dt;
+  if (!(radius2 > 1e-9)) {   // through the axis: a straight step in the hull frame instead
+    const c = state.r[0] / radius, sn = state.r[1] / radius;
+    return stepRotating(state, dt, [c * a[0] - sn * a[1], sn * a[0] + c * a[1], a[2]], omega);
+  }
+  const outward2 = outward + a[0] * dt, around2 = around + a[1] * dt;
+  const angle = omega * dt + (around + around2) / (radius + radius2) * dt;
+  const direction = rotateZ([state.r[0] / radius, state.r[1] / radius, 0], angle);
+  const tangential = around2 + omega * radius2;
+  return Object.assign({}, state, {
+    r: [radius2 * direction[0], radius2 * direction[1], state.r[2] + upward * dt + 0.5 * a[2] * dt * dt],
+    v: [outward2 * direction[0] - tangential * direction[1], outward2 * direction[1] + tangential * direction[0], upward + a[2] * dt],
+    q: angle ? quatNormalize(quatMultiply(quatAxisAngle([0, 0, 1], angle), state.q)) : state.q,
+    t: state.t + dt,
+  });
+}
+
+/** The state dt simulated seconds later with an assist. omega is the rotation rate of the hull in rad/s. */
+export function stepAssisted(state, dt, assist, omega = 0) {
+  if (!assist) return step(state, dt);
+  const asked = command(state, assist, omega, dt);
+  if (asked.frame === 'hull') return stepRotating(state, dt, asked.a, omega);
+  if (asked.frame === 'cylinder') return stepCylinder(state, dt, asked.a, omega);
+  return Object.assign({}, state, {
+    r: add(state.r, add(scale(state.v, dt), scale(asked.a, 0.5 * dt * dt))),
+    v: add(state.v, scale(asked.a, dt)),
+    t: state.t + dt,
+  });
+}
+
+/** What the thrusters deliver for pilot and assist together, in m/s2: the acceleration a crew feels. For an
+ *  assist that is braking, it is quoted for a step of dt. */
+export function thrustAcceleration(state, assist = null, omega = 0, dt = ASSIST_FRAME_SECONDS) {
+  const asked = command(state, assist, omega, dt);
+  if (asked.frame === 'hull') return length(inertialAcceleration(state, asked.a, omega));
+  if (asked.frame !== 'cylinder') return length(asked.a);
+  // the motion of stepCylinder, differentiated twice: centripetal and Coriolis part added to what is asked for
+  const radius = Math.hypot(state.r[0], state.r[1]);
+  const [outward, around] = againstHull(state, omega);
+  const turning = omega + around / radius;   // the rate at which the ship goes around the axis, in I
+  return Math.hypot(asked.a[0] - radius * turning * turning, asked.a[1] + outward * around / radius + 2 * omega * outward, asked.a[2]);
+}
+
 /** The state one picture later, `frameSeconds` of real time after the last one.
- *  options.turning   the pilot is turning the ship
- *  options.scene     the scene, for the automatic drop of the warp. Without it the warp stays.
- *  While the pilot turns or thrusts, a picture counts as 1/60 s at most, and with thrust the simulated time is
- *  taken in steps of at most 0.1 s, with the warp checked after each. While coasting the whole time is one
- *  step, cut exactly where the warp has to drop. After a drop the rest of the picture runs at warp 1. */
+ *  options.turning        the pilot is turning the ship
+ *  options.scene          the scene, for the automatic drop of the warp. Without it the warp stays.
+ *  options.assist         an assist that is switched on
+ *  options.rotationRate   of the hull in rad/s, for the assist. Without it that of the scene.
+ *  While the pilot turns or thrusts, or an assist is on, a picture counts as 1/60 s at most, and the simulated
+ *  time is taken in steps of at most 0.1 s, with the warp checked after each. While coasting the whole time is
+ *  one step, cut exactly where the warp has to drop. After a drop the rest of the picture runs at warp 1. */
 export function advance(state, frameSeconds, options = {}) {
   const scene = options.scene;
-  const thrusting = isThrusting(state);
+  const assist = options.assist || null;
+  const omega = options.rotationRate !== undefined ? options.rotationRate : scene ? sceneSize(scene).rotationRate : 0;
+  const move = (from, dt) => (assist ? stepAssisted(from, dt, assist, omega) : step(from, dt));
+  const active = isThrusting(state) || !!assist;
   let real = Math.max(0, frameSeconds);
-  if (thrusting || options.turning) real = Math.min(real, ACTIVE_FRAME_CAP);
+  if (active || options.turning) real = Math.min(real, ACTIVE_FRAME_CAP);
   let s = state;
-  if (scene && s.warp > 1 && !warpAllowed(s, scene, s.warp)) s = Object.assign({}, s, { warp: 1 });
+  if (scene && s.warp > 1 && !warpAllowed(s, scene, s.warp, assist)) s = Object.assign({}, s, { warp: 1 });
   if (!(real > 0)) return s;
-  if (!scene || s.warp <= 1) return thrusting ? substeps(s, real * s.warp, null).state : step(s, real * s.warp);
+  if (!scene || s.warp <= 1) return active ? substeps(s, real * s.warp, null, move, assist).state : step(s, real * s.warp);
 
   const warp = s.warp;
   let simulated = real * warp, done;
-  if (thrusting) {
-    const result = substeps(s, simulated, scene);
+  if (active) {
+    const result = substeps(s, simulated, scene, move, assist);
     s = result.state;
     done = result.done;
   } else {
@@ -199,19 +336,19 @@ export function advance(state, frameSeconds, options = {}) {
   }
   if (done < simulated) {
     s = Object.assign({}, s, { warp: 1 });
-    s = step(s, (simulated - done) / warp);
+    s = move(s, (simulated - done) / warp);
   }
   return s;
 }
 
 // steps of at most MAX_SUBSTEP. With a scene it stops when the warp of the state is no longer allowed.
-function substeps(state, simulated, scene) {
+function substeps(state, simulated, scene, move, assist) {
   const count = Math.max(1, Math.ceil(simulated / MAX_SUBSTEP - 1e-9));
   const dt = simulated / count;
   let s = state;
   for (let i = 1; i <= count; i++) {
-    s = step(s, dt);
-    if (scene && i < count && !warpAllowed(s, scene, s.warp)) return { state: s, done: i * dt };
+    s = move(s, dt);
+    if (scene && i < count && !warpAllowed(s, scene, s.warp, assist)) return { state: s, done: i * dt };
   }
   return { state: s, done: simulated };
 }
@@ -253,6 +390,29 @@ export function toInertial(rotating, omega, t = 0) {
   };
 }
 
+/** Position [radius, angle in degrees, height] and velocity [radial, tangential, axial] about the z axis, from
+ *  Cartesian position and velocity. On the axis the angle is zero. */
+export function toCylindrical(cartesian) {
+  const [x, y, z] = cartesian.r, v = cartesian.v;
+  const radius = Math.hypot(x, y);
+  const angle = radius > 0 ? Math.atan2(y, x) : 0;
+  const c = Math.cos(angle), s = Math.sin(angle);
+  return {
+    position: [radius, angle * 180 / Math.PI, z],
+    velocity: [c * v[0] + s * v[1], c * v[1] - s * v[0], v[2]],
+  };
+}
+
+/** Cartesian {r, v} from position [radius, angle in degrees, height] and velocity [radial, tangential, axial]. */
+export function fromCylindrical(position, velocity) {
+  const angle = position[1] * Math.PI / 180;
+  const c = Math.cos(angle), s = Math.sin(angle);
+  return {
+    r: [position[0] * c, position[0] * s, position[2]],
+    v: [c * velocity[0] - s * velocity[1], s * velocity[0] + c * velocity[1], velocity[2]],
+  };
+}
+
 // ---- readouts (7.6) ----
 
 /** Distance and time of the closest approach to the centre, if the ship coasts from here. A ship that flies
@@ -287,29 +447,50 @@ export function habitatData(scene) {
   };
 }
 
-/** The numbers of the HUD. closestApproach is null while the ship thrusts, because it then does not coast. */
-export function readouts(state, scene) {
+/** The numbers of the HUD.
+ *  options.hullAngle   how far the hull has turned, in rad. Without it the rotation rate times the time.
+ *  options.assist      an assist that is switched on
+ *  options.surface     the nearest surface {distance, ...}, if the viewer found one
+ *  options.contact     the ship holds on to that surface
+ *  closestApproach is null while the thrusters work, because the ship then does not coast. position is given in
+ *  cylindrical coordinates: radius from the axis, height towards the Sun, and the angle in degrees between -180
+ *  and 180, in the hull frame (angle) and in the frame that does not rotate (angleInertial). */
+export function readouts(state, scene, options = {}) {
   const size = sceneSize(scene);
+  const omega = size.rotationRate;
   const range = length(state.r);
   const thrusting = isThrusting(state);
-  const commanded = thrusting ? state.throttle : 0;
+  const assist = options.assist || null;
+  const delivered = options.contact ? 0 : thrustAcceleration(state, assist, omega);
+  const hullAngle = options.hullAngle !== undefined ? options.hullAngle : omega * state.t;
+  const radius = Math.hypot(state.r[0], state.r[1]);
+  const angleInertial = radius > 0 ? Math.atan2(state.r[1], state.r[0]) : 0;
+  const wrap = angle => { const turns = angle / (2 * Math.PI); return (turns - Math.round(turns)) * 360; };
+  const coasting = delivered === 0 && !options.contact;
   return {
     time: state.t,
     warp: state.warp,
     range,
     rangeRate: range > 0 ? dot(state.r, state.v) / range : length(state.v),
     speed: length(state.v),
-    speedRotating: length(sub(state.v, omegaCross(size.rotationRate, state.r))),
+    speedRotating: length(sub(state.v, omegaCross(omega, state.r))),
+    position: { radius, height: state.r[2], angle: radius > 0 ? wrap(angleInertial - hullAngle) : 0, angleInertial: wrap(angleInertial) },
+    spinGravity: omega * omega * radius,
+    spinGravityG: omega * omega * radius / STANDARD_GRAVITY,
     throttle: state.throttle,
     throttleG: state.throttle / STANDARD_GRAVITY,
     thrusting,
     thrust: state.thrust.slice(),
-    acceleration: commanded,
-    accelerationG: commanded / STANDARD_GRAVITY,
+    assist,
+    acceleration: delivered,
+    accelerationG: delivered / STANDARD_GRAVITY,
     beyondComfort: state.throttle > COMFORT_LIMIT_G * STANDARD_GRAVITY,
-    coasting: !thrusting,
-    closestApproach: thrusting ? null : closestApproach(state.r, state.v),
-    hullAngle: size.rotationRate * state.t,
+    accelerationBeyondComfort: delivered > COMFORT_LIMIT_G * STANDARD_GRAVITY,
+    coasting,
+    closestApproach: coasting ? closestApproach(state.r, state.v) : null,
+    surface: options.surface || null,
+    contact: !!options.contact,
+    hullAngle,
     habitat: habitatData(scene),
   };
 }
@@ -324,45 +505,157 @@ export function throttleLevels(scene) {
 }
 
 /** Whether the ship may fly at this warp: always at warp 1. Above it not inside the bounding radius, and not
- *  when the closest approach to the centre is less than 10 real seconds away. */
-export function warpAllowed(state, scene, warp = state.warp) {
+ *  when the closest approach to the centre is less than 10 real seconds away. With an assist the ship does not
+ *  coast towards a closest approach, so only the bounding radius counts. */
+export function warpAllowed(state, scene, warp = state.warp, assist = null) {
   if (warp <= 1) return true;
   if (length(state.r) < sceneSize(scene).boundingRadius) return false;
+  if (assist) return true;
   const speed2 = dot(state.v, state.v);
   const toClosest = speed2 > 0 ? -dot(state.r, state.v) / speed2 : 0;
   return !(toClosest > 0 && toClosest < WARP_DROP_SECONDS * warp);
 }
 
-/** The named starts of 7.5: {id, name, frame, position, velocity}. frame is 'inertial' or 'rotating' and says
- *  in which frame position and velocity are given, at time zero. The first is the default. */
+/** The named starts of 7.5: {id, name, frame, position, velocity, assist, look}. frame says how position and
+ *  velocity are given at time zero: 'inertial' as x, y, z in the frame that does not rotate, 'rotating' in
+ *  cylindrical coordinates that turn with the hull, [radius, angle in degrees, height] and [radial, tangential,
+ *  axial], the velocity against the hull. assist is switched on at the start: a ship that rides along needs
+ *  'hold', or it flies off along the tangent. look: 'centre' looks at the centre, 'along' in the direction of
+ *  the rotation with the axis overhead. The first start is the default. */
 export function namedStarts(scene) {
   const size = sceneSize(scene);
   const D = size.boundingRadius, R = size.rotationalRadius;
   const far = APPROACH_DISTANCE * D, speed = size.approachSpeed;
+  const start = (id, name, frame, position, velocity, assist = null, look = 'centre') => ({ id, name, frame, position, velocity, assist, look });
   return [
-    { id: 'sunward', name: 'Sunward approach', frame: 'inertial', position: [0, 0, far], velocity: [0, 0, -speed] },
-    { id: 'shadow', name: 'Shadow-side approach', frame: 'inertial', position: [0, 0, -far], velocity: [0, 0, speed] },
-    { id: 'plane', name: 'In the rotation plane', frame: 'inertial', position: [far, 0, 0], velocity: [-speed, 0, 0] },
-    { id: 'hub', name: 'Parked at the hub', frame: 'inertial', position: [0, 0, size.hullHalfHeight + HUB_MARGIN * R], velocity: [0, 0, 0] },
-    { id: 'rim', name: 'Riding the rim', frame: 'rotating', position: [RIM_DISTANCE * R, 0, 0], velocity: [0, 0, 0] },
-    { id: 'far', name: 'Far view', frame: 'inertial',
-      position: [FAR_DISTANCE * D * Math.cos(FAR_ELEVATION), 0, FAR_DISTANCE * D * Math.sin(FAR_ELEVATION)], velocity: [0, 0, 0] },
+    start('sunward', 'Sunward approach', 'inertial', [0, 0, far], [0, 0, -speed]),
+    start('shadow', 'Shadow-side approach', 'inertial', [0, 0, -far], [0, 0, speed]),
+    start('plane', 'In the rotation plane', 'inertial', [far, 0, 0], [-speed, 0, 0]),
+    start('hub', 'Parked at the hub', 'inertial', [0, 0, size.hullHalfHeight + HUB_MARGIN * R], [0, 0, 0]),
+    start('rim', 'Riding the rim', 'rotating', [RIM_DISTANCE * R, 0, 0], [0, 0, 0], 'hold'),
+    start('floor', 'Inside, standing on a floor', 'rotating', [R - insideDepth(scene), 0, 0], [0, 0, 0], 'hold', 'along'),
+    start('far', 'Far view', 'inertial', [FAR_DISTANCE * D * Math.cos(FAR_ELEVATION), 0, FAR_DISTANCE * D * Math.sin(FAR_ELEVATION)], [0, 0, 0]),
   ];
 }
 
+/** How far inside the rim the start inside lies, in metres. From there the overlay lets the ship down to
+ *  standing height above the floor below it, which only the viewer can find. */
+export function insideDepth(scene) {
+  const size = sceneSize(scene);
+  return Math.min(INSIDE_DEPTH[0] * size.hullHalfHeight, INSIDE_DEPTH[1] * size.rotationalRadius);
+}
+
+/** The state of a ship that rides along with the hull at the same angle and height as `state`, but at the given
+ *  distance from the axis. */
+export function atRadius(state, radius, omega) {
+  const now = Math.hypot(state.r[0], state.r[1]);
+  if (!(now > 0)) return state;
+  const r = [state.r[0] * radius / now, state.r[1] * radius / now, state.r[2]];
+  return Object.assign({}, state, { r, v: omegaCross(omega, r) });
+}
+
+/** Position and velocity in the inertial frame at time zero, for a start. */
+export function startMotion(start, scene) {
+  const position = start.position || [0, 0, 0], velocity = start.velocity || [0, 0, 0];
+  if (start.frame !== 'rotating') return { r: position.slice(), v: velocity.slice() };
+  return toInertial(fromCylindrical(position, velocity), sceneSize(scene).rotationRate, 0);
+}
+
+/** {position, velocity} as a start writes them in the given frame, from {r, v} in the inertial frame at time zero. */
+export function describeMotion(inertial, frame, scene) {
+  if (frame !== 'rotating') return { position: inertial.r.slice(), velocity: inertial.v.slice() };
+  return toCylindrical(toRotating(inertial, sceneSize(scene).rotationRate, 0));
+}
+
 /** The state a flight starts with, at time zero: `start` is a named start or free input {frame, position,
- *  velocity}, without it the default approach. The ship looks at the centre, the throttle is at its default
- *  level with no thruster firing, the warp is 1. */
+ *  velocity, look}, without it the default approach. The throttle is at its default level with no thruster
+ *  firing, the warp is 1. The assist of the start is not part of the state: the caller switches it on. */
 export function initialState(start, scene) {
   const chosen = start || namedStarts(scene)[0];
-  const position = (chosen.position || [0, 0, 0]).slice(), velocity = (chosen.velocity || [0, 0, 0]).slice();
-  const inertial = chosen.frame === 'rotating'
-    ? toInertial({ r: position, v: velocity }, sceneSize(scene).rotationRate, 0)
-    : { r: position, v: velocity };
-  return createState({
-    r: inertial.r,
-    v: inertial.v,
-    q: lookAt(inertial.r, [0, 0, 0]),
-    throttle: throttleLevels(scene)[DEFAULT_THROTTLE_LEVEL],
+  const inertial = startMotion(chosen, scene);
+  const radius = Math.hypot(inertial.r[0], inertial.r[1]);
+  let q;
+  if (chosen.look === 'along' && radius > 0) {
+    const outward = [inertial.r[0] / radius, inertial.r[1] / radius, 0];
+    q = lookAt(inertial.r, add(inertial.r, [-outward[1], outward[0], 0]), scale(outward, -1));
+  } else {
+    q = lookAt(inertial.r, [0, 0, 0]);
+  }
+  return createState({ r: inertial.r, v: inertial.v, q, throttle: throttleLevels(scene)[DEFAULT_THROTTLE_LEVEL] });
+}
+
+// ---- contact (milestone 7) ----
+// A ship that comes within the margin of a surface holds on to it: it takes on the velocity of the surface and is
+// carried along, until the pilot thrusts away from it. Nothing breaks.
+
+/** How near a surface counts as contact, in metres: a thousandth of the rotational radius, between 0.2 and 1 m.
+ *  This is less than the height at which the start inside stands above its floor. */
+export function contactMargin(scene) {
+  return Math.min(1, Math.max(0.2, sceneSize(scene).rotationalRadius / 1000));
+}
+
+/** The velocity of a surface at the place r: that of the rotation if it turns with the hull, else zero. */
+export function surfaceVelocity(r, corotating, omega) {
+  return corotating ? omegaCross(omega, r) : [0, 0, 0];
+}
+
+/** Whether the ship holds on to the surface {distance, point, corotating}: it is within the margin, does not
+ *  move away from it and the pilot does not thrust away from it. */
+export function touching(state, surface, omega, margin) {
+  if (!surface || !(surface.distance <= margin)) return false;
+  const away = normalize(sub(state.r, surface.point));
+  if (length(away) === 0) return !isThrusting(state);
+  const against = sub(state.v, surfaceVelocity(state.r, surface.corotating, omega));
+  if (dot(against, away) > 1e-6) return false;
+  return !(dot(acceleration(state), away) > 0);
+}
+
+/** The state dt later of a ship that holds on to a surface: turned with the hull at the rate omega, or at rest
+ *  for a surface that does not rotate (omega zero). */
+export function carry(state, dt, omega = 0) {
+  return stepRotating(Object.assign({}, state, { v: omegaCross(omega, state.r) }), dt, [0, 0, 0], omega);
+}
+
+/** The state of a ship that flew from the place `from` into a surface at hit = {point, corotating}: half a margin
+ *  before the surface on its way, with the velocity of the surface. */
+export function land(state, from, hit, omega, margin) {
+  const way = sub(hit.point, from);
+  const distance = length(way);
+  const r = distance > 0 ? add(from, scale(way, Math.max(0, distance - margin / 2) / distance)) : from.slice();
+  return Object.assign({}, state, { r, v: surfaceVelocity(r, hit.corotating, omega) });
+}
+
+// ---- guided approach (milestone 7) ----
+
+/** The three steps of the guided approach: stop near the habitat, go to the rim, ride along with it. Each step
+ *  has targets {label, key, min, max, unit}: the readout `key` has to lie between min and max. unit is 'length'
+ *  or 'speed'. hint says what helps. */
+export function guideSteps(scene) {
+  const size = sceneSize(scene);
+  const R = size.rotationalRadius;
+  const slow = GUIDE_SPEED * size.approachSpeed;
+  const rim = { label: 'Radius from the axis', key: 'radius', min: GUIDE_RIM[0] * R, max: GUIDE_RIM[1] * R, unit: 'length' };
+  const level = { label: 'Height', key: 'height', min: -size.hullHalfHeight, max: size.hullHalfHeight, unit: 'length' };
+  return [
+    { id: 'stop', title: 'Stop near the habitat',
+      hint: 'Thrust against the heading marker, or switch on Brake (X).',
+      targets: [{ label: 'Range', key: 'range', min: 0, max: GUIDE_RANGE * size.boundingRadius, unit: 'length' },
+                { label: 'Speed', key: 'speed', min: 0, max: slow, unit: 'speed' }] },
+    { id: 'rim', title: 'Go to the rim',
+      hint: 'Fly beside the hull, level with it, and stop there.',
+      targets: [rim, level, { label: 'Speed', key: 'speed', min: 0, max: slow, unit: 'speed' }] },
+    { id: 'match', title: 'Ride along with the rim',
+      hint: 'Thrust along the rotation until the speed in the hull frame is zero, or switch on Match (C).',
+      targets: [rim, level, { label: 'Speed, hull frame', key: 'speedRotating', min: 0, max: GUIDE_SPEED * size.rotationRate * R, unit: 'speed' }] },
+  ];
+}
+
+/** For a step of the guide and the readouts: {targets: [{label, value, min, max, unit, met}], met}. */
+export function guideCheck(step, out) {
+  const values = { range: out.range, speed: out.speed, speedRotating: out.speedRotating, radius: out.position.radius, height: out.position.height };
+  const targets = step.targets.map(target => {
+    const value = values[target.key];
+    return Object.assign({}, target, { value, met: value >= target.min && value <= target.max });
   });
+  return { targets, met: targets.every(target => target.met) };
 }

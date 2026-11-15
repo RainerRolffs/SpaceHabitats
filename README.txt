@@ -30,14 +30,14 @@ The size can be overriden by command-line arguments
 - The tests are run with
 	python -m unittest
 
-- The flight physics of the playground (docs/js/flightcore.js) has its own tests, which need Node.js:
+- The flight physics and the instrument numbers of the playground (docs/js/flightcore.js, docs/js/hud.js) have their own tests, which need Node.js:
 	node --test "docs/js/test/*.test.js"
 
 Website (directory docs):
 
 - docs/index.html is the start page, with the overview and the papers. docs/results.html shows the results of the predefined input sets.
 
-- docs/playground.html runs the model in the browser: open a predefined habitat, change any parameter, see the results, the habitat in 3D and its scaling over size. It uses the copies of the model in docs/py, which the build writes, and it has to be opened through a web server (see below), not as a file.
+- docs/playground.html runs the model in the browser: open a predefined habitat, change any parameter, see the results, the habitat in 3D and its scaling over size. "Fly" in the 3D view opens a flight to the habitat, with thrusters, time warp, instruments, assists that brake or ride along with the hull, contact with surfaces, a guided approach and a view of the floors for a flight inside. It uses the copies of the model in docs/py, which the build writes, and it has to be opened through a web server (see below), not as a file.
 
 - The numbers and sketches of the results page come from the model. They are rebuilt (docs/data.js, docs/sketches and docs/py, about one minute) with
 	python docs/build.py

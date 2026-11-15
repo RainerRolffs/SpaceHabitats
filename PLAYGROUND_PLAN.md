@@ -1,7 +1,7 @@
 # Website, playground and flight mode: implementation plan
 
-Status: milestones 0 (2026-11-13), 1, 2, 3, 4 (2026-11-14) and 5 (2026-11-15) are built, on the branch
-`playground`. Milestones 6 to 8 are open. Written 2026-11-12. Revised the same day: three
+Status: milestones 0 (2026-11-13), 1, 2, 3, 4 (2026-11-14), 5, 6 and 7 (2026-11-15) are built, on the branch
+`playground`. Milestone 8 is open. Written 2026-11-12. Revised the same day: three
 separate pages with a start page, a workbench layout for the playground, and flight
 as an overlay. Revised 2026-11-13: the results page is shortened.
 
@@ -354,6 +354,8 @@ SpaceHabitats/
       flight.js            new   flight overlay, input handling, camera, time warp
       hud.js               new   instrument readouts
       test/flightcore.test.js  new
+      test/hud.test.js         new
+      test/jitter-check.js     new   a check of the flight picture, run in the browser console
 ```
 
 `docs/py/` is needed because GitHub Pages serves only `docs/` and cannot reach the
@@ -455,7 +457,10 @@ whether a newer request arrived and drops the old scan if so.
 
 The page writes the preset name and every parameter that differs from it into the URL
 hash, for example `#preset=M.3&population=50000&torusHabToRotRadius=0.15`. Opening
-such a link restores the model. Flight initial conditions use the same mechanism.
+such a link restores the model. Flight initial conditions use the same mechanism:
+`fly=1` opens the overlay, `flyStart` names a start of 7.5, and free initial conditions are
+`flyStart=custom&flyFrame=inertial&flyPos=x,y,z&flyVel=vx,vy,vz`. With `flyFrame=rotating` the
+numbers are cylindrical, see milestone 7. `flyAssist` names an assist that is on at the start.
 Two view flags serve the links from the results page: `changed=1` turns on the
 "changed only" switch of the form, and `tab=scan` opens the Size scan tab.
 
@@ -845,6 +850,77 @@ relative to its centre, match the rotation of the rim, and read off range and sp
 throughout. No visible jitter or depth flicker from 10 bounding radii down to 1 m
 from the hull, for the 1-person proposal and for the XL cylinder.
 
+Built on 2026-11-15. How it was checked, in the browser pane of the Claude desktop app
+(Chromium) on the development machine:
+
+- Opening and closing: the orbit picture after closing is the same as before, pixel
+  for pixel, and so are the results and the parameters. The link gains `fly=1` while
+  the overlay is open and keeps the initial conditions afterwards.
+- A link with `fly=1` opens the page in flight, also with a named start and with free
+  initial conditions.
+- Flying: the default throttle, held against the default approach, took the speed from
+  70.8 to 3.5 m/s in 19 s, as computed. "Riding the rim" starts at 60.4 m/s and at zero
+  against the hull. Time warp ran at 1000 until 10 real seconds before the closest
+  approach and then fell to 1.
+- Keys through real key presses: digits, Space, Backspace, Esc. Through events made in
+  the page: thrust keys, arrow keys, roll, Alt, comma and period, the wheel, dragging,
+  the touch buttons. Typing in the fields of the initial conditions fires no thruster.
+- Jitter, with `docs/js/test/jitter-check.js`: one metre from the hull the ship moves
+  sideways in steps of a millimetre, and the place of a panel line is found in every
+  picture. It stays within 0.09 pixels of an even motion for the proposal (hull 102 m
+  from the axis), 0.07 pixels for the XL cylinder (3.4 km) and 0.40 pixels for the XL
+  cylinder with 2.5e13 people (hull 214 km from the axis, mirrors out to 8 million km).
+  Single precision alone would give steps of 11 pixels there.
+- Speed: a picture every 16.7 ms, which is the 60 per second of the screen, for the
+  medium torus at 551 by 787 pixels.
+- Layout at 1280 by 720, at 570 px width and on the phone size of 375 by 812 with the
+  touch controls.
+- `node --test "docs/js/test/*.test.js"` runs 25 tests, 5 of them for the numbers and
+  markers of the HUD.
+- Not checked: steering with a locked mouse and the Esc that releases it, because the
+  test tool cannot lock the pointer. Full screen. Firefox, Safari and a real touch
+  screen. Depth flicker was looked for in pictures from 6 and 30 bounding radii, not
+  measured. The flight of the acceptance, to the rim and matching its rotation, was not
+  flown by hand.
+
+How the build differs from the text above, from 3.5 and from section 7:
+
+- Floating origin: the camera stays at the origin and every material subtracts the place
+  of the eye from the vertices in its shader, in two steps, the eye rounded to single
+  precision and the rest. The scene itself is not moved, as item 4 says, because the
+  graphics card would then still add large numbers of opposite sign. Vertices are single
+  precision anyway, so this is exact near the ship.
+- Panel lines are drawn in the shader from the place on the part, not as meshes: 24 lines
+  around the hull with rings of the same spacing, 12 radial seams on mirrors and on the
+  ring of photovoltaics. They show only in flight, so the orbit view still matches the
+  sketches.
+- The mouse turns the ship while it is locked. Without a lock, dragging turns it, and
+  then the picture follows the pointer. This is also how a touch screen looks around.
+  The arrow keys turn the ship as well.
+- Free look ends when Alt is released: the view returns to the direction of the ship.
+- "Rotation" off freezes the hull where it is. The speed in the hull frame is then not shown.
+- Comma, period and Space are found by their character, the other keys by their place
+  on the keyboard, so W, A, S, D stay together on every layout.
+- Changing the frame of the initial conditions rewrites position and velocity in the
+  other frame. The start stays the same and the flight restarts.
+- The HUD writes times as seconds, minutes, hours and days, not with unit prefixes.
+  Lengths below a micrometre and speeds below a micrometre per second are written as zero.
+- The near clip distance is a hundredth of the distance to the bounding sphere. Inside
+  the sphere it is 10 cm, or a thousandth of the rotational radius if that is less. The
+  far one is four times the sum of range and bounding radius. Stars and Sun lie on a
+  sphere at half the far distance around the ship.
+- The Sun has a faint glow five times its width, because its disc is only a few pixels
+  wide at 1 AU.
+- While the overlay is open the rest of the page is inert and does not scroll, and new
+  meshes are not taken over. `window.SH_FLIGHT` gives the flight to the browser console.
+- The initial-conditions panel has "Copy link" for the link that opens in flight.
+- Found on the way: the "Parked at the hub" and "Riding the rim" starts of milestone 5
+  work as specified, but a ship that rides the rim leaves it at once, because nothing
+  holds it on the circle. Holding position is an assist of milestone 7.
+- Known limits: the ship flies through everything (D4). On a hull whose facets are tens
+  of kilometres wide, the hull is flat between two mesh lines, so the drawn hull lies
+  up to a hundred metres inside the true one there.
+
 ### Milestone 7: flight polish. Size M, optional parts
 
 1. Distance to the nearest surface with three-mesh-bvh, shown in the HUD.
@@ -854,8 +930,105 @@ from the hull, for the 1-person proposal and for the XL cylinder.
    rotation-frame velocity, hold position in the co-rotating frame.
 4. Interior flight: with floors shown and the hull hidden or transparent, fly inside.
    The HUD shows the local centrifugal gravity at the ship's radius.
-5. Shadows of the habitat on mirrors and radiator.
+5. Shadows of the habitat on mirrors and radiator. Dropped on 2026-11-15, not built.
 6. A short guided approach as an optional overlay: three steps with target values.
+
+Asked for with this milestone, on 2026-11-15:
+
+- The speed next to the markers of the heading and of its opposite.
+- The position of the ship in the HUD.
+- "Riding the rim" has to ride along. Before, the ship flew off along the tangent.
+- The rotating frame in cylindrical coordinates.
+
+Built on 2026-11-15, items 1 to 4 and 6 and the four points above. What there is:
+
+- Nearest surface: the viewer builds a search tree over the triangles of every surface
+  with three-mesh-bvh, which is loaded when the first flight starts. The HUD shows the
+  distance and what the surface is. Hidden parts do not count.
+- Contact: within the margin of a surface (a thousandth of the rotational radius,
+  between 0.2 and 1 m) the ship holds on. It takes on the velocity of the surface and
+  is turned with the hull, attitude included, until the pilot thrusts away from it. A
+  ship that would fly through a surface within one picture is stopped half a margin
+  before it. This is the contact stop of D4.
+- Assists, one at a time, on X, C and V and as buttons:
+  - Brake (X) thrusts against the velocity relative to the centre.
+  - Match (C) thrusts against the velocity relative to the hull, and then rides along.
+  - Hold (V) does the same, and while the pilot thrusts it cancels centrifugal and
+    Coriolis force, so the ship flies in the hull frame as if the habitat stood still.
+- Inside: the overlay has the choice of hull, flat floors or spiral floors, which is
+  the parameter `plotHullGround`. The start "Inside, standing on a floor" puts the ship
+  1.7 m above a floor, riding along, looking along the rotation with the axis overhead.
+  The floors carry a grid of about 10 m. The HUD shows the spin gravity at the ship's
+  distance from the axis.
+- Guide: a panel with three steps, each with targets and the present values: stop near
+  the habitat, go to the rim, ride along with the rim.
+- HUD: the speed stands at both heading markers. A block "Position" gives radius from
+  the axis, height, and the angle in the hull frame. "Thrust" gives what the thrusters
+  deliver in g, by hand or for an assist.
+- Rotating frame: initial conditions are radius, angle in degrees and height, and the
+  velocity against the hull as radial, tangential and axial part. "Riding the rim" has
+  the assist Hold switched on, and every start can name an assist.
+
+How it was checked, in the browser pane of the Claude desktop app:
+
+- `node --test "docs/js/test/*.test.js"` runs 35 tests. New ones cover the assists,
+  contact, cylindrical coordinates, the starts in both frames and the guide. Ten minutes
+  of riding the rim at 60 pictures per second keep radius, angle and height to ten
+  digits, and so does a hold far out at time warp 1000.
+- Riding the rim, medium torus: radius 310.3113 m, angle 0 and height 0 stayed as they
+  were, with 1.2 g of thrust. Thrust towards the hull flew straight in the hull frame
+  into contact, thrust away released it, and Hold stopped the ship 3.6 m off the hull.
+- Brake stopped the default approach exactly, after 20 s.
+- Match, from rest 330 m from the axis: the radius stayed 330 m while the ship was spun
+  up, and the thrust ended at 1.29 g.
+- The guide went through its three steps: the first two with the ship put in place by
+  hand of the test, the third with Match.
+- Hull to flat floors and to spiral floors inside a flight: the picture changed, the
+  flight went on, and the workbench showed the choice after closing.
+- The start inside, medium torus and XL cylinder with flat floors: 1.70 m above a
+  floor. Thrust down gave contact with the floor, thrust along it did not release the
+  ship, thrust up did.
+- Initial conditions: the fields of the rotating frame, the change of frame, an assist
+  at the start, and all of it in the link.
+- Opening and closing still leave the orbit picture the same pixel for pixel. The
+  jitter check gives 0.06 pixels for the medium torus.
+- Speed: 16.7 ms per picture in the median inside the XL cylinder with flat floors
+  (54,000 triangles), 33 ms for the slowest twentieth.
+- Layout by the places of the panels at 1100 by 620 and at 375 by 812 with touch
+  controls. At 1000 by 380, too low for both panels on the left, they stand one below
+  the other and scroll.
+- Not checked: a locked mouse, full screen, Firefox, Safari, a real touch screen, as
+  for milestone 6. Contact on mirrors, photovoltaics and radiator. The assists and the
+  guide were driven by key events and by setting the state, not flown by hand.
+
+How the build differs from the text above and from section 7:
+
+- Assists use the throttle of the pilot for braking. What it takes to ride along,
+  the centripetal acceleration, is delivered in full on top of it, however large. The
+  HUD marks it above 3 g.
+- Match and Hold brake in cylindrical coordinates: the speed around the axis is taken
+  away while the distance from the axis stays. A straight brake in the hull frame, the
+  first version, carried a ship from 330 m to 670 m from the axis.
+- Match and Hold differ only while the pilot thrusts: with Match the ship then flies
+  freely, with Hold in the hull frame. Neither returns to a fixed point. "Hold position"
+  of item 3 is therefore the place where the ship comes to rest, not the place where
+  the assist was switched on.
+- A ship that rides along is integrated in the turning frame, exactly, so it does not
+  drift. Its attitude turns with it.
+- With an assist on, time warp is limited only by the bounding radius. The rule of the
+  closest approach assumes a ship that coasts.
+- Contact holds the ship on both sides of a surface and on every kind of surface. It
+  does not let go by itself, so a ship on the outside of the rim stays there.
+- The hull cannot be shown transparent over the floors, because the model draws one or
+  the other. Inside, the hull is hidden.
+- The choice of hull or floors is the one parameter that can change during a flight.
+- On a torus or tube the outermost floor is a line. The start inside therefore begins
+  0.3 half heights of the hull inside the rim, at most a twentieth of the rotational
+  radius, and is let down to the first surface outward from there.
+- The guide checks its targets at the moment. A step is done when all are met at once.
+- The near clip distance is 0.3 times the distance to the nearest surface.
+- Without three-mesh-bvh, for example offline, the flight works as in milestone 6:
+  no distance to a surface and no contact.
 
 ### Milestone 8: integration and release. Size S
 
@@ -923,6 +1096,8 @@ there is no cap, since the result is exact.
 | Mouse wheel, or 1 to 9 | Throttle level, in steps of a factor of about 3 |
 | Hold Alt | Free look: turn the view without turning the ship |
 | X | Assist: brake relative to the habitat centre, milestone 7 |
+| C | Assist: match the rotation of the hull, milestone 7 |
+| V | Assist: hold the place in the hull frame, milestone 7 |
 | Comma, period | Time warp down, up: 1, 3, 10, 30, 100, 300, 1000 |
 | Space | Pause |
 | Backspace | Return to the initial state |
@@ -988,7 +1163,8 @@ kilometres, and mirrors can be much larger than the hull. Four measures cover th
 | `webapi.py` | `test_webapi.py`: presets equal the normal path, errors are returned, not raised |
 | `geometry.py` | `test_geometry.py`: seven shapes times three ground modes, finite and within budget |
 | Sketch refactor | Existing `test_sketch.py`, plus a visual comparison with `docs/sketches/` |
-| Flight physics | `node --test "docs/js/test/*.test.js"` on `flightcore.js`, no dependencies |
+| Flight physics, assists, contact and HUD numbers | `node --test "docs/js/test/*.test.js"` on `flightcore.js` and `hud.js`, no dependencies |
+| Flight picture | `docs/js/test/jitter-check.js` in the browser console, see its head |
 | Pages | Manual checklist per milestone: every link of the start page and header works, every preset opens from the picker and from the results page, an invalid input shows a message, URL links restore state, the flight overlay opens and closes cleanly |
 | Layout | The workbench at 1920, 1280 and 400 px width, in light and dark theme |
 | Performance | Record Pyodide start time, compute time, scan time and frame rate at the end of milestones 1, 3, 4 and 6 |
