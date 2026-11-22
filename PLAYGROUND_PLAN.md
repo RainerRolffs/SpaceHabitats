@@ -1030,6 +1030,81 @@ How the build differs from the text above and from section 7:
 - Without three-mesh-bvh, for example offline, the flight works as in milestone 6:
   no distance to a surface and no contact.
 
+Revised on 2026-11-15, after the milestone, as asked:
+
+- State panel: position and velocity of the ship are always shown in the column on the
+  left, in place of the block "Position", and can be edited. A toggle switches between
+  Cartesian (x, y, z, not rotating) and cylindrical coordinates in the hull frame
+  (radius, angle, height, velocity against the hull). The initial conditions use the
+  same toggle instead of the drop-down. An edited field puts the ship there; the other
+  fields are taken as they are at that moment.
+- The guide is gone. In its place the assist Dock (V): it flies up or down to a height
+  above the habitat, over to the axis and down the axis to where the hull meets it, and
+  stops half a contact margin before it, so that contact holds the ship there. Without a
+  hull on the axis (a torus) it flies to the centre. The hub is found by a ray along the
+  axis against hull and floors.
+- Match and Hold were one assist apart from manual thrust, so they are one now: Ride
+  along (C), which is the former Hold. Links with flyAssist=match open with it.
+- Cable to the axis: a checkbox and a length in the state panel. The cable runs to a
+  ring that slides freely along the axis, so it only limits the distance from the axis.
+  A ship that reaches the length is caught (the outward speed is taken away); while
+  taut it goes around the axis at that length. The HUD shows the pull as an
+  acceleration, the view draws the cable.
+- Contact can be switched off in the bar: the ship then flies through every surface.
+- Face: Forward (N), Backward (B) and Centre (M) turn the ship once, so that its nose
+  points along its motion relative to the habitat, against it, or at the centre. Then
+  it is steered as before; the view is always the nose, except while Alt is held. The
+  state panel gives the nose as a unit vector (no unit: the cosines of its angles to
+  the axes, in cylindrical coordinates radial, tangential and axial at the ship's
+  place) and the angle between the nose and the motion relative to the habitat. The
+  green heading marker becomes an arrow on the border when the motion is off the
+  picture. While free look turns the eye, a marker shows the nose.
+- The range rate says "closing" only while the number shown is below zero, so a ship at
+  rest no longer flickers between closing and not.
+
+Revised on 2026-11-21:
+
+- Ride along and Dock thrust within the throttle; there is no switch at some radius and
+  no unlimited mode in the flight (flightcore keeps limit 'free' for tests). When Ride
+  along is picked (C or the button) and the throttle cannot give the centripetal
+  acceleration of the hull frame at the ship (omega squared times the distance from the
+  axis), the flight pauses and asks: set the throttle to that and 10 % more, attach a
+  cable to the axis as long as the ship is far from it, try anyway (the ship drifts
+  outward), or cancel. The start "Riding the rim" asks the same at the default throttle;
+  the start on a floor does not, as the floor holds the ship. A taut cable takes the
+  pull towards the axis that Ride along and Dock need, so only the rest counts as
+  thrust and against the throttle; the cable pull shows it. The panel shows the thrust
+  as a vector, and "above throttle" in the thrust row if a set thrust exceeds it.
+- The left column: a strip with the start (named or Custom, Restart, Set start, Copy
+  link) and the frame of the panels, Cartesian or cylindrical and inertial or
+  co-rotating; then three panels, each with a globe beside four fields in that frame:
+  the three numbers of its vector and its length, all editable. The unit stands in the
+  title of the panel. The points on the globes are coloured and labelled.
+  Place: position and distance to the centre (a new distance keeps the direction); the
+  globe shows the ship and where the eye looks (view), with the angle from the view to
+  the centre on a line of its own; nearest surface, spin gravity (no closest approach). Motion: velocity (against
+  the hull when co-rotating) and speed (a new speed keeps the direction, or takes the
+  nose's at rest); the globe shows motion and nose with the angle between them; the
+  speed in the other frame, range rate, time and warp. Acceleration: the thrust and the
+  nose; the throttle, with its level and a value that can be written in m/s2 (used
+  until a level is picked again); who thrusts (keys, assist or set) in g, cable pull,
+  and the cable to the axis.
+- A set thrust: writing a component or the total of the acceleration sets a thrust that
+  stays, in the axes of the panels at the time (Cartesian turning with the hull if
+  co-rotating, or radial, tangential and axial at the ship). It is what the crew feels,
+  with no frame force added, and may exceed the throttle (the thrust row says so).
+  It switches an assist off; an assist, "Set thrust off", Restart or a total of 0 end
+  it; the thrust keys override it while held. The panels "Relative to the habitat" and
+  "Ship" are gone. The heading markers and Face follow the frame of the panels:
+  co-rotating, they show the motion against the hull.
+- The markers of centre, forward and backward motion and nose stand in front of all
+  panels and buttons. Off the picture, forward and backward both become arrows on the
+  border; labels stand on the side towards the middle, so that none is cut.
+- Contact is a toggle Contact / Fly through in the bar, and the key T. While the ship
+  holds on to a surface, a box at the top says so and offers Fly through. Let go, the
+  ship flies on with the velocity it had when it touched, turned with the hull as far
+  as the hull has turned since.
+
 ### Milestone 8: integration and release. Size S
 
 1. "Open in playground" on every example, shape and proposal card of the results
@@ -1096,8 +1171,10 @@ there is no cap, since the result is exact.
 | Mouse wheel, or 1 to 9 | Throttle level, in steps of a factor of about 3 |
 | Hold Alt | Free look: turn the view without turning the ship |
 | X | Assist: brake relative to the habitat centre, milestone 7 |
-| C | Assist: match the rotation of the hull, milestone 7 |
-| V | Assist: hold the place in the hull frame, milestone 7 |
+| T | Contact or fly through |
+| C | Assist: ride along with the hull, milestone 7 |
+| V | Assist: dock at the hub, or at the centre if no hull is on the axis |
+| N, B, M | Turn the nose along the motion, against it, to the centre |
 | Comma, period | Time warp down, up: 1, 3, 10, 30, 100, 300, 1000 |
 | Space | Pause |
 | Backspace | Return to the initial state |

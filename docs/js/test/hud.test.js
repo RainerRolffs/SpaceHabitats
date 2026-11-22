@@ -78,3 +78,11 @@ test('a direction off the picture gets a place on the border', () => {
   const edge = hud.projectDirection([Math.cos(0.52), 0, Math.sin(0.52)], q, FOV, W, H, MARGIN);
   assert.equal(edge.visible, false);
 });
+
+test('the range rate says closing only while it shows a number below zero', () => {
+  assert.equal(plain(hud.rangeRateText(-3)), '-3.00 m/s closing');
+  assert.equal(plain(hud.rangeRateText(2)), '2.00 m/s');
+  // the rounding leftovers of a ship at rest flicker in sign, not in what is shown
+  assert.equal(plain(hud.rangeRateText(-1e-13)), '0 m/s');
+  assert.equal(plain(hud.rangeRateText(1e-13)), '0 m/s');
+});

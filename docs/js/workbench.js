@@ -290,7 +290,7 @@ function openPreset(preset, values, undo) {
 // initial conditions flyStart=custom&flyFrame=inertial&flyPos=x,y,z&flyVel=vx,vy,vz in metres and m/s. With
 // flyFrame=rotating the numbers are cylindrical and turn with the hull: radius, angle in degrees, height, and the
 // velocity against the hull as radial, tangential, axial. flyAssist names an assist that is on at the start (stop,
-// match or hold), flyLook=along lets the ship look along the rotation instead of at the centre.
+// hold or dock; match, of older links, is hold), flyLook=along lets the ship look along the rotation instead of at the centre.
 const URL_FLAGS = ['preset', 'changed', 'tab', 'fly', 'flyStart', 'flyFrame', 'flyPos', 'flyVel', 'flyAssist', 'flyLook'];
 const urlNumber = x => String(Number(x.toPrecision(9)));
 let written = null;

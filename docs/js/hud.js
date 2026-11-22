@@ -1,12 +1,20 @@
 // The instruments of the flight overlay (PLAYGROUND_PLAN.md, 7.6): readouts as text, and markers drawn over the view.
 //   const hud = createHud(host);
-//   hud.update(frame)          frame: {readouts, viewQ, fieldOfView, r, v, level, levels, paused, spinning}
-//                                readouts     of flightcore.readouts, with position, surface, contact and assist
+//   hud.update(frame)          frame: {readouts, viewQ, fieldOfView, r, v, forward, paused, spinning, corotating}
+//                                readouts     of flightcore.readouts, with position, surface, contact, assist,
+//                                             cable and dock
 //                                viewQ        orientation of the eye, [x, y, z, w], body to inertial frame
+//                                forward      where the nose of the ship points, in the inertial frame. Given while
+//                                             free look turns the eye elsewhere, then a marker shows it.
 //                                fieldOfView  vertical, in degrees
-//                                r, v         position and velocity of the ship in the inertial frame
-//                                level        index of the throttle level, of `levels` levels
+//                                r            position of the ship in the inertial frame
+//                                v            the velocity the heading markers show, in the axes of the inertial
+//                                             frame: the inertial one, or the one against the hull (corotating)
 //   hud.setName(text)          the name of the habitat
+//   hud.left                   the column of panels on the left
+//   hud.panels                 {place, motion, acceleration}: the three panels in it. flight.js puts its globes,
+//                              fields and controls into them, before their rows (hud.panels.place.rows).
+//   rangeRateText(rate)        the range rate, with "closing" while the ship comes nearer
 // The functions that format numbers and place markers are pure, so they are tested with node (test/hud.test.js).
 // Texts are renewed ten times a second, so that digits can be read, the markers with every picture.
 // The markers of the heading and of its opposite carry the speed, the marker of the centre the range.
@@ -112,7 +120,15 @@ function marker(className, drawing, title) {
 }
 
 const SURFACE_NAMES = { hull: 'hull', floors: 'floor', mirror: 'mirror', pv: 'photovoltaics', radiator: 'radiator', cable: 'cable' };
-const ASSIST_NAMES = { stop: 'Brake', match: 'Match rotation', hold: 'Hold place' };
+const ASSIST_NAMES = { stop: 'Brake', hold: 'Ride along', dock: 'Dock' };
+const DOCK_PHASES = { rise: 'to the approach height', over: 'over to the axis', down: 'down the axis' };
+
+/** The range rate as the HUD writes it. "closing" only while the number shown is below zero, so that a ship at
+ *  rest does not flicker between closing and not with the rounding leftovers of its motion. */
+export function rangeRateText(rate) {
+  const text = formatSpeed(rate);
+  return text.startsWith(MINUS) ? text + ' closing' : text;
+}
 
 /** An angle in degrees with one decimal. */
 export function formatAngle(degrees) {
@@ -139,36 +155,25 @@ export function createHud(host) {
         const dt = node('dt', '', label), dd = node('dd');
         if (hint) dt.title = dd.title = hint;
         list.append(dt, dd);
-        rows[key] = { dd, text: null };
+        rows[key] = { dt, dd, text: null };
       }
       box.append(list);
     }
     parent.append(box);
+    box.rows = box.querySelector('dl');
     return box;
   }
-  panel('hud-motion', [
-    ['Relative to the habitat', [
-      ['range', 'Range', 'Distance to the centre of the habitat'],
-      ['rangeRate', 'Range rate', 'Negative while the ship comes nearer'],
-      ['speed', 'Speed', 'In the frame that does not rotate. It also stands at the heading markers.'],
-      ['speedRotating', 'Speed, hull frame', 'In the frame that turns with the hull. Zero when the ship rides along with it.'],
-      ['closest', 'Closest approach', 'To the centre, if the ship coasts from here'],
-      ['surface', 'Nearest surface', 'Distance to the nearest part that is shown. In contact the ship holds on to it.'],
-    ]],
-    ['Position', [
-      ['posRadius', 'Radius from axis', 'Distance from the rotation axis'],
-      ['posHeight', 'Height', 'Along the rotation axis from the centre, positive towards the Sun'],
-      ['posAngle', 'Angle, hull frame', 'About the rotation axis, counted from a line that turns with the hull. It stays the same while the ship rides along.'],
-      ['gravity', 'Spin gravity here', 'What a floor at this distance from the axis gives: rotation rate squared times radius'],
-    ]],
-  ], left);
-  panel('hud-ship', [['Ship', [
-    ['throttle', 'Throttle', 'The acceleration of the thrusters. Keys 1 to 9 or the mouse wheel.'],
-    ['throttleG', 'in g', 'More than 3 g is beyond crew comfort'],
-    ['thrusters', 'Thrust', 'What the thrusters deliver now, by hand or for an assist'],
-    ['assist', 'Assist', 'X brakes against the habitat, C against the turning hull, V holds the place in the hull frame'],
-    ['time', 'Time', 'Since the start of the flight'],
-    ['warp', 'Warp', 'Simulated seconds per real second. Comma and period.'],
+  const placePanel = panel('hud-place', [['Place', [
+    ['surface', 'Nearest surface', 'Distance to the nearest part that is shown. In contact the ship holds on to it.'],
+    ['gravity', 'Spin gravity here', 'What a floor at this distance from the axis gives: rotation rate squared times radius'],
+  ]]], left);
+  const motionPanel = panel('hud-motionpanel', [['Motion', [
+    ['otherSpeed', 'Speed, hull frame', 'The speed in the other frame than the one of the panels'],
+    ['rangeRate', 'Range rate', 'Negative while the ship comes nearer to the centre'],
+    ['time', 'Time, warp', 'Since the start of the flight; simulated seconds per real second (comma and period)'],
+  ]]], left);
+  const accelerationPanel = panel('hud-acceleration', [['Acceleration', [
+    ['thrusters', 'Thrust from', 'Who fires the thrusters now: the keys, an assist (X brakes, C rides along, V docks) or the thrust set in this panel; and how much that is in g'],
   ]]], left);
   const habitat = panel('hud-habitat', [['Habitat', [
     ['rotation', 'Rotation'],
@@ -177,6 +182,10 @@ export function createHud(host) {
   ]]]);
   const habitatTitle = habitat.querySelector('h3');
 
+  function label(key, text) {
+    const row = rows[key];
+    if (row.dt.textContent !== text) row.dt.textContent = text;
+  }
   function set(key, text, className) {
     const row = rows[key];
     if (row.text !== text) { row.text = text; row.dd.textContent = text; }
@@ -186,17 +195,22 @@ export function createHud(host) {
 
   // markers
   const centre = marker('hud-centre', '<path d="M0-9 9 0 0 9-9 0Z"/><path class="arrow" d="M9 0 1-6V6Z"/>', 'Centre of the habitat, with the range');
-  const prograde = marker('hud-prograde', '<circle r="7"/><path d="M0-7V-13M-7 0H-13M7 0H13"/><circle class="dot" r="1.2"/>', 'Where the ship is heading relative to the habitat, with its speed');
-  const retrograde = marker('hud-retrograde', '<circle r="7"/><path d="M-5-5 5 5M5-5-5 5M0-7V-13M-7 0H-13M7 0H13"/>', 'Opposite to the heading, with the speed: thrust this way to brake');
+  const prograde = marker('hud-prograde', '<g class="sign"><circle r="7"/><path d="M0-7V-13M-7 0H-13M7 0H13"/><circle class="dot" r="1.2"/></g><path class="arrow" d="M9 0 1-6V6Z"/>', 'Where the ship is heading relative to the habitat, with its speed');
+  const retrograde = marker('hud-retrograde', '<g class="sign"><circle r="7"/><path d="M-5-5 5 5M5-5-5 5M0-7V-13M-7 0H-13M7 0H13"/></g><path class="arrow" d="M9 0 1-6V6Z"/>', 'Opposite to the heading, with the speed: thrust this way to brake');
+  const nose = marker('hud-nose', '<path d="M-8 4 0-6 8 4"/><path class="arrow" d="M9 0 1-6V6Z"/>', 'Where the nose of the ship points');
+  nose.label.textContent = 'nose';
   const cross = node('div', 'hud-cross');
-  host.append(cross, centre.el, prograde.el, retrograde.el);
+  host.append(cross, centre.el, prograde.el, retrograde.el, nose.el);
 
-  function place(m, p, showOffScreen) {
+  // The label stands on the side towards the middle of the picture, so that it is not cut at the border.
+  function place(m, p, showOffScreen, width, height) {
     const show = p.visible || showOffScreen;
     if (m.el.hidden === show) m.el.hidden = !show;
     if (!show) return;
     m.el.style.transform = 'translate(' + p.x.toFixed(1) + 'px,' + p.y.toFixed(1) + 'px)';
     m.el.classList.toggle('off-screen', !p.visible);
+    m.el.classList.toggle('label-left', p.visible ? p.x > width - 140 : p.x > width / 2);
+    m.el.classList.toggle('label-below', p.visible ? p.y < 60 : p.y < height / 2);
     m.svg.style.transform = p.visible ? '' : 'rotate(' + p.angle.toFixed(3) + 'rad)';
   }
 
@@ -208,42 +222,40 @@ export function createHud(host) {
     // markers
     const range = out.range;
     const toCentre = [-frame.r[0], -frame.r[1], -frame.r[2]];
-    place(centre, range > 0 ? projectDirection(toCentre, frame.viewQ, frame.fieldOfView, width, height, 48) : { visible: false }, range > 0);
-    const moving = out.speed > 1e-9 * Math.max(1, range);
+    place(centre, range > 0 ? projectDirection(toCentre, frame.viewQ, frame.fieldOfView, width, height, 48) : { visible: false }, range > 0, width, height);
+    const shown = Math.hypot(frame.v[0], frame.v[1], frame.v[2]);
+    const moving = shown > 1e-9 * Math.max(1, range);
     const none = { visible: false };
-    place(prograde, moving ? projectDirection(frame.v, frame.viewQ, frame.fieldOfView, width, height, 16) : none, false);
-    place(retrograde, moving ? projectDirection([-frame.v[0], -frame.v[1], -frame.v[2]], frame.viewQ, frame.fieldOfView, width, height, 16) : none, false);
+    // the heading also off the picture, as an arrow on the border: where to turn to fly nose first
+    // forward and backward, each as an arrow on the border while it is off the picture
+    const backward = [-frame.v[0], -frame.v[1], -frame.v[2]];
+    for (const [m, direction] of [[prograde, frame.v], [retrograde, backward]]) {
+      place(m, moving ? projectDirection(direction, frame.viewQ, frame.fieldOfView, width, height, 16) : none, false, width, height);
+      if (moving && m.el.hidden) place(m, projectDirection(direction, frame.viewQ, frame.fieldOfView, width, height, 64), true, width, height);
+    }
+    place(nose, frame.forward ? projectDirection(frame.forward, frame.viewQ, frame.fieldOfView, width, height, 48) : none, !!frame.forward, width, height);
 
     const now = performance.now();
     if (now - lastText < TEXT_INTERVAL_MS) return;
     lastText = now;
     centre.label.textContent = formatLength(range);
-    prograde.label.textContent = retrograde.label.textContent = formatSpeed(out.speed);
-    set('range', formatLength(range));
-    set('rangeRate', formatSpeed(out.rangeRate) + (out.rangeRate < 0 ? ' closing' : ''));
-    set('speed', formatSpeed(out.speed));
-    set('speedRotating', frame.spinning ? formatSpeed(out.speedRotating) : 'rotation frozen', frame.spinning ? '' : 'dim');
-    if (out.closestApproach) {
-      const ca = out.closestApproach;
-      set('closest', ca.time > 0 ? formatLength(ca.distance) + ' in ' + formatDuration(ca.time) : 'passed', ca.time > 0 ? '' : 'dim');
-    } else {
-      set('closest', out.contact ? 'in contact' : 'thrusting', 'dim');
-    }
+    prograde.label.textContent = retrograde.label.textContent = formatSpeed(shown);
+    set('rangeRate', rangeRateText(out.rangeRate));
+    label('otherSpeed', frame.corotating ? 'Speed, inertial' : 'Speed, hull frame');
+    if (frame.corotating) set('otherSpeed', formatSpeed(out.speed));
+    else set('otherSpeed', frame.spinning ? formatSpeed(out.speedRotating) : 'rotation frozen', frame.spinning ? '' : 'dim');
     const surface = out.surface;
     set('surface', !surface ? '–' : (out.contact ? 'contact' : formatLength(surface.distance)) + ' · ' + (SURFACE_NAMES[surface.group] || surface.group),
       !surface ? 'dim' : out.contact ? 'on' : '');
-    set('posRadius', formatLength(out.position.radius));
-    set('posHeight', formatLength(out.position.height));
-    set('posAngle', formatAngle(out.position.angle));
     set('gravity', formatG(out.spinGravityG));
-    set('throttle', 'level ' + (frame.level + 1) + '/' + frame.levels + ' · ' + formatAcceleration(out.throttle));
-    set('throttleG', formatG(out.throttleG) + (out.beyondComfort ? ' · beyond crew comfort' : ''), out.beyondComfort ? 'warn' : '');
-    const firing = out.acceleration > 0;
-    set('thrusters', out.contact ? 'holding on' : firing ? (out.thrusting ? thrusterNames(out.thrust) : 'assist') + ' · ' + formatG(out.accelerationG) : 'off',
-      out.accelerationBeyondComfort ? 'warn' : firing ? 'on' : 'dim');
-    set('assist', ASSIST_NAMES[out.assist] || 'off', out.assist ? 'on' : 'dim');
-    set('time', formatDuration(out.time));
-    set('warp', '×' + out.warp + (frame.paused ? ' · paused' : ''), frame.paused ? 'warn' : out.warp > 1 ? 'on' : '');
+    const firing = out.acceleration > 1e-9;
+    const dock = out.dock;
+    const assistText = !out.assist ? '' : (ASSIST_NAMES[out.assist] || out.assist) + (!dock ? '' : dock.docked ? ', docked' : ', ' + DOCK_PHASES[dock.phase] + ' ' + formatLength(dock.distance));
+    const source = out.contact ? 'holding on' : out.thrusting ? thrusterNames(out.thrust) + (out.assist === 'hold' ? ' · ' + assistText : '')
+      : out.assist ? assistText : out.setThrust ? 'set here' : firing ? 'thrust' : 'off';
+    set('thrusters', source + (firing && !out.contact ? ' · ' + formatG(out.accelerationG) : '') + (out.beyondThrottle > 0 ? ' · above throttle' : ''),
+      out.accelerationBeyondComfort || out.beyondThrottle > 0 ? 'warn' : firing || out.assist ? 'on' : 'dim');
+    set('time', formatDuration(out.time) + ' · ×' + out.warp + (frame.paused ? ' · paused' : ''), frame.paused ? 'warn' : out.warp > 1 ? 'on' : '');
     set('rotation', out.habitat.rotationsPerMinute >= 0.01 ? Number(out.habitat.rotationsPerMinute.toPrecision(3)) + ' rpm'
       : 'one turn in ' + formatDuration(2 * Math.PI / out.habitat.rotationRate));
     set('rimSpeed', formatSpeed(out.habitat.rimSpeed));
@@ -253,6 +265,8 @@ export function createHud(host) {
   return {
     update,
     setName(text) { habitatTitle.textContent = text || 'Habitat'; },
+    left,
+    panels: { place: placePanel, motion: motionPanel, acceleration: accelerationPanel },
     refresh() { lastText = -Infinity; }
   };
 }

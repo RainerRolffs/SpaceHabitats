@@ -1,7 +1,7 @@
 // The flight overlay of the playground (PLAYGROUND_PLAN.md, 3.5 and section 7): a ship flies to the habitat that
 // the 3D view shows. The physics is flightcore.js, the picture is drawn by viewer.flight, the instruments by hud.js.
-// This module holds the overlay, the input of keyboard, mouse and touch, the initial conditions, the assists, the
-// contact with surfaces, the guided approach and the loop.
+// This module holds the overlay, the input of keyboard, mouse and touch, the initial conditions, the panel of the
+// ship's state, the assists, the cable to the axis, the contact with surfaces, the direction of view and the loop.
 //   const flight = createFlight(overlay, viewer, hooks);
 //   flight.open({name, scene, solarDistance, start, helper, ground})
 //                              name           of the habitat, for the title
@@ -19,7 +19,8 @@
 //   hooks.setGround(value)     the pilot chose hull or floors. The caller gives the viewer the new scene.
 // Keys act only while the overlay is open: the listeners are added on open and removed on close.
 import * as fc from './flightcore.js';
-import { createHud, formatLength, formatSpeed } from './hud.js';
+import { createHud, formatLength, formatSpeed, formatAcceleration, formatG } from './hud.js';
+import { createSphere } from './sphere.js';
 
 const MOUSE_TURN = 0.0022;     // radians per pixel of mouse movement
 const KEY_TURN = 0.9;          // radians per second with the arrow keys
@@ -27,16 +28,23 @@ const ROLL_RATE = 1.0;         // radians per second with Q and E
 const FREE_LOOK_LIMIT = 1.45;  // radians up and down while Alt is held
 const MAX_FRAME_SECONDS = 0.25;   // a longer pause between pictures, e.g. a hidden tab, counts as this
 const NOTICE_MS = 3500;
-const GUIDE_INTERVAL_MS = 150;
+const STATE_INTERVAL_MS = 100;   // the panel of the ship's state is written ten times a second
 
 // keys that are found by their character, wherever the keyboard layout puts them
 const KEY_CODES = { ',': 'Comma', '.': 'Period', ' ': 'Space' };
 const HOLD_KEYS = new Set(['KeyW', 'KeyS', 'KeyA', 'KeyD', 'KeyR', 'KeyF', 'KeyQ', 'KeyE', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']);
-const ASSIST_KEYS = { KeyX: 'stop', KeyC: 'match', KeyV: 'hold' };
+const ASSIST_KEYS = { KeyX: 'stop', KeyC: 'hold', KeyV: 'dock' };
+const CONTACT_KEY = 'KeyT';
 const ASSISTS = [
   ['stop', 'Brake', 'X', 'Brake: thrust against the motion until the ship stands still relative to the habitat (X)'],
-  ['match', 'Match', 'C', 'Match rotation: thrust until the ship stands still against the turning hull, and ride along (C)'],
-  ['hold', 'Hold', 'V', 'Hold place: ride along with the hull. Thrust moves the ship as if the habitat stood still (V)'],
+  ['hold', 'Ride along', 'C', 'Ride along: thrust until the ship stands still against the turning hull, then keep the place. Thrust moves the ship as if the habitat stood still (C)'],
+  ['dock', 'Dock', 'V', 'Dock: fly over the hull to where it meets the axis and stop there, or to the centre if no hull is on the axis (V)'],
+];
+const FACE_KEYS = { KeyN: 'prograde', KeyB: 'retrograde', KeyM: 'centre' };
+const FACES = [
+  ['prograde', 'Forward', 'N', 'Turn the ship so that its nose points along its motion relative to the habitat (N)'],
+  ['retrograde', 'Backward', 'B', 'Turn the ship so that its nose points against its motion: thrust forward then brakes (B)'],
+  ['centre', 'Centre', 'M', 'Turn the ship so that its nose points at the centre of the habitat (M)'],
 ];
 const KEY_REFERENCE = [
   ['Mouse', 'Turn the ship. Click into the view first.'],
@@ -45,10 +53,12 @@ const KEY_REFERENCE = [
   ['W S', 'Thrust forward, backward'],
   ['A D', 'Thrust left, right'],
   ['R F', 'Thrust up, down'],
-  ['1 to 9, wheel', 'Throttle level'],
+  ['1 to 9, wheel', 'Throttle level. Or write the value in the panel Acceleration.'],
   ['X', 'Assist: brake against the habitat'],
-  ['C', 'Assist: match the rotation of the hull'],
-  ['V', 'Assist: hold the place in the hull frame'],
+  ['C', 'Assist: ride along with the hull'],
+  ['V', 'Assist: dock at the hub'],
+  ['T', 'Contact or fly through the surfaces'],
+  ['N B M', 'Turn the nose along the motion, against it, to the centre'],
   ['Alt', 'Hold to look around without turning the ship'],
   [', .', 'Time warp down, up'],
   ['Space', 'Pause'],
@@ -59,13 +69,24 @@ const TOUCH_HOLD = [['KeyQ', 'Roll left', '⟲'], ['KeyW', 'Thrust forward', 'Fw
                     ['KeyA', 'Thrust left', 'Left'], ['KeyS', 'Thrust backward', 'Back'], ['KeyD', 'Thrust right', 'Right'], ['KeyF', 'Thrust down', 'Down']];
 const GROUNDS = [['plotHull', 'Hull'], ['plotFlatGround', 'Flat floors'], ['plotSpiralingGround', 'Spiral floors']];
 const SURFACE_NAMES = { hull: 'hull', floors: 'floor', mirror: 'mirror', pv: 'photovoltaics', radiator: 'radiator' };
-// how a start writes position and velocity in each frame
-const FRAME_FIELDS = {
-  inertial: { position: ['x', 'y', 'z'], velocity: ['vx', 'vy', 'vz'], positionUnit: 'm',
-              note: 'z points to the Sun, x and y lie in the rotation plane. The centre of the habitat is at zero and at rest.' },
-  rotating: { position: ['radius', 'angle', 'height'], velocity: ['radial', 'tangential', 'axial'], positionUnit: 'm, °, m',
-              note: 'Cylindrical coordinates that turn with the hull: distance from the axis, angle about it in degrees, height towards the Sun. The velocity is measured against the hull. A ship at rest there needs the assist "Hold place", or it flies off along the tangent.' },
+// the coordinates and frames of the panels, and how they name the numbers of position, velocity and acceleration
+const COORDS = [['cartesian', 'Cartesian', 'x, y, z: z points to the Sun, x and y lie in the rotation plane'],
+                ['cylindrical', 'Cylindrical', 'Radius, angle and height about the rotation axis; velocity and acceleration as radial (outward), tangential (along the rotation) and axial (to the Sun) at the place of the ship']];
+const ROTATIONS = [['inertial', 'Inertial', 'The frame that does not rotate. The centre of the habitat is at rest in it.'],
+                   ['corotating', 'Co-rotating', 'The frame that turns with the hull: x and the angle are counted from the hull, the velocity is the one against the hull. A ship at rest in it needs Ride along, or it flies off along the tangent. The acceleration is the one the crew feels in either frame.']];
+const FIELD_NAMES = {
+  cartesian: { position: ['x', 'y', 'z'], velocity: ['vx', 'vy', 'vz'], acceleration: ['ax', 'ay', 'az'] },
+  cylindrical: { position: ['radius', 'angle', 'height'], velocity: ['radial', 'tangential', 'axial'], acceleration: ['radial', 'tangential', 'axial'] },
 };
+// the fourth field of each panel: the length of the vector
+const TOTAL_NAMES = { position: 'distance', velocity: 'speed', acceleration: 'total' };
+const TOTAL_TITLES = {
+  position: 'Distance to the centre. A new value moves the ship along the same direction from the centre.',
+  velocity: 'Speed in the frame of the panels. A new value keeps the direction of the motion, or takes that of the nose if the ship is at rest.',
+  acceleration: 'The acceleration the thrusters give. A new value keeps its direction, or takes that of the nose; the thrust then stays set.',
+};
+const KEYS = ['position', 'velocity', 'acceleration'];
+const UNITS = { position: { cartesian: 'm', cylindrical: 'm, °, m' }, velocity: 'm/s', acceleration: 'm/s²' };
 
 function node(tag, attrs, children) {
   const n = document.createElement(tag);
@@ -78,6 +99,26 @@ function node(tag, attrs, children) {
 const button = (text, title, className) => node('button', { class: 'fbtn' + (className ? ' ' + className : ''), type: 'button', text, title: title || '' });
 // a number for an input field: six digits, without trailing zeros
 const fieldText = x => String(Number(Number(x).toPrecision(6)));
+// what an input field holds: a number with a decimal point or comma, or NaN
+const parseField = text => (text.trim() === '' ? NaN : Number(text.trim().replace(',', '.')));
+
+/** Two or more buttons of which one is pressed: [[value, text, title]]. onChange(value) when the pilot picks one. */
+function toggle(choices, label, onChange) {
+  const el = node('div', { class: 'ftoggle', role: 'group', 'aria-label': label });
+  const buttons = choices.map(([value, text, title]) => {
+    const b = button(text, title);
+    b.setAttribute('aria-pressed', 'false');
+    b.addEventListener('click', () => { if (current !== value) { set(value); onChange(value); } });
+    el.append(b);
+    return [value, b];
+  });
+  let current = null;
+  function set(value) {
+    current = value;
+    for (const [v, b] of buttons) b.setAttribute('aria-pressed', String(v === value));
+  }
+  return { el, set, get value() { return current; } };
+}
 
 export function createFlight(overlay, viewer, hooks = {}) {
   // ---------- the overlay ----------
@@ -90,64 +131,106 @@ export function createFlight(overlay, viewer, hooks = {}) {
   const hudEl = node('div');
   const hud = createHud(hudEl);
   const title = node('b', { class: 'flight-title' });
-  const startButton = button('Start', 'Initial conditions: where the flight starts, and how fast');
-  const guideButton = button('Guide', 'A guided approach in three steps');
   const keysButton = button('Keys', 'Show or hide the keys');
   const groundSelect = node('select', { class: 'fselect', 'aria-label': 'What the view shows of the habitat', title: 'Hull, or the floors inside it for a flight inside' },
     GROUNDS.map(([value, text]) => node('option', { value, text })));
   const spinBox = node('input', { type: 'checkbox' });
+  const contactToggle = toggle([['on', 'Contact', 'The ship holds on to the surfaces it touches'], ['off', 'Fly through', 'The ship flies through the surfaces']],
+    'Surfaces', value => setContact(value === 'on'));
   const helperBox = node('input', { type: 'checkbox' });
   const fullButton = button('Full screen');
   const closeButton = button('Close', 'Back to the workbench (Esc)', 'strong');
-  const bar = node('div', { class: 'flight-bar' }, [title, startButton, guideButton, keysButton, groundSelect,
+  const bar = node('div', { class: 'flight-bar' }, [title, keysButton, groundSelect,
     node('label', { class: 'fcheck', title: 'Whether the habitat rotates' }, [spinBox, 'Rotation']),
+    contactToggle.el,
     node('label', { class: 'fcheck', title: 'Rotation axis and co-rotation limit' }, [helperBox, 'Axis lines']),
     fullButton, closeButton]);
 
-  // initial conditions
-  const startSelect = node('select', { 'aria-label': 'Named start' });
-  const frameSelect = node('select', { 'aria-label': 'Frame of position and velocity' }, [
-    node('option', { value: 'inertial', text: 'Not rotating: x, y, z' }), node('option', { value: 'rotating', text: 'Rotating with the hull: cylindrical' })]);
-  const assistSelect = node('select', { 'aria-label': 'Assist that is on at the start' }, [
-    node('option', { value: '', text: 'None' }), ...ASSISTS.map(([id, , , text]) => node('option', { value: id, text: text.split(':')[0] }))]);
-  const inputs = { position: [], velocity: [] }, fieldLabels = { position: [], velocity: [] };
-  const vectorRow = (label, unit, key) => {
-    const cells = [0, 1, 2].map(() => {
-      const input = node('input', { type: 'text', inputmode: 'decimal', autocomplete: 'off', spellcheck: 'false' });
-      const name = node('span');
-      inputs[key].push(input);
-      fieldLabels[key].push(name);
-      return node('label', {}, [name, input]);
-    });
-    return node('div', { class: 'flight-vector' }, [node('b', { text: label }), ...cells, unit]);
-  };
-  const positionUnit = node('span', { class: 'unit' }), velocityUnit = node('span', { class: 'unit', text: 'm/s' });
-  const startNote = node('p', { class: 'flight-note' });
-  const restartButton = button('Restart', 'Back to these initial conditions (Backspace)');
-  const linkButton = button('Copy link', 'A link that opens this model in this flight');
-  const startPanel = node('div', { class: 'flight-panel flight-start', hidden: '' }, [
-    node('h3', { text: 'Initial conditions' }),
-    node('div', { class: 'flight-row' }, [node('label', {}, [node('span', { text: 'Start' }), startSelect])]),
-    node('div', { class: 'flight-row' }, [node('label', {}, [node('span', { text: 'Frame' }), frameSelect])]),
-    vectorRow('Position', positionUnit, 'position'),
-    vectorRow('Velocity', velocityUnit, 'velocity'),
-    node('div', { class: 'flight-row' }, [node('label', {}, [node('span', { text: 'Assist at the start' }), assistSelect])]),
-    startNote,
-    node('div', { class: 'flight-row' }, [restartButton, linkButton]),
+  // The panels on the left: the start and the frame of the panels, then place, motion and acceleration, each with
+  // a globe beside the three numbers of its vector in that frame.
+  const startSelect = node('select', { class: 'fselect', 'aria-label': 'Start', title: 'Where the flight starts, and how fast' });
+  const restartButton = button('Restart', 'Back to the start (Backspace)');
+  const keepButton = button('Set start', 'Make the place and motion of now the start, with the assist that is on');
+  const linkButton = button('Copy link', 'A link that opens this model in this flight, at its start');
+  const coordsToggle = toggle(COORDS, 'Coordinates of the panels', value => { coords = value; showFrame(); });
+  const rotationToggle = toggle(ROTATIONS, 'Frame of the panels', value => { corotating = value === 'corotating'; showFrame(); });
+  const framePanel = node('div', { class: 'hud-panel flight-frame' }, [
+    node('div', { class: 'flight-state-start' }, [startSelect, restartButton, keepButton, linkButton]),
+    node('div', { class: 'flight-frame-row' }, [coordsToggle.el, rotationToggle.el]),
   ]);
-
-  // guided approach
-  const guideList = node('ol', { class: 'flight-guide-steps' });
-  const guidePanel = node('div', { class: 'flight-panel flight-guide', hidden: '' }, [node('h3', { text: 'Guided approach' }), guideList]);
+  const fields = {}, fieldNames = {}, units = {};
+  // a globe beside four fields the pilot can change: three components and the length of the vector. The unit
+  // stands in the title of the panel.
+  function vectorHead(key, globe, panel) {
+    fields[key] = [];
+    fieldNames[key] = [];
+    units[key] = node('span', { class: 'unit' });
+    panel.querySelector('h3').append(units[key]);
+    const rows = [0, 1, 2, 3].map(i => {
+      const cell = node('input', { type: 'text', inputmode: 'decimal', autocomplete: 'off', spellcheck: 'false' });
+      const name = node('span');
+      fields[key].push(cell);
+      fieldNames[key].push(name);
+      return node('label', i === 3 ? { class: 'total', title: TOTAL_TITLES[key] } : {}, [name, cell]);
+    });
+    return node('div', { class: 'flight-head' }, [globe.el, node('div', { class: 'flight-fields' }, rows)]);
+  }
+  const placeGlobe = createSphere({ title: 'Ship: where the ship is, seen from the centre of the habitat. View: where the eye looks. Hollow: on the far side of the globe.' });
+  const motionGlobe = createSphere({ title: 'Motion: where the ship moves, in the frame chosen. Nose: where the nose points. Hollow: on the far side of the globe.' });
+  const accelerationGlobe = createSphere({ title: 'Thrust: the acceleration the thrusters give (the cable pull is extra). Nose: where the nose points. Hollow: on the far side of the globe.' });
+  const throttleLevel = node('span', { class: 'flight-throttle-level' });
+  const throttleInput = node('input', { type: 'text', inputmode: 'decimal', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Throttle in metres per second squared' });
+  const throttleG = node('span', { class: 'flight-throttle-g' });
+  const cableBox = node('input', { type: 'checkbox' });
+  const cableInput = node('input', { type: 'text', inputmode: 'decimal', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Length of the cable in metres' });
+  const setOffButton = button('Set thrust off', 'Stop the thrust set in this panel', 'flight-set-off');
+  setOffButton.hidden = true;
+  const { place: placePanel, motion: motionPanel, acceleration: accelerationPanel } = hud.panels;
+  placePanel.insertBefore(vectorHead('position', placeGlobe, placePanel), placePanel.rows);
+  motionPanel.insertBefore(vectorHead('velocity', motionGlobe, motionPanel), motionPanel.rows);
+  accelerationPanel.insertBefore(vectorHead('acceleration', accelerationGlobe, accelerationPanel), accelerationPanel.rows);
+  accelerationPanel.querySelector('h3').insertBefore(setOffButton, units.acceleration);
+  accelerationPanel.insertBefore(node('div', { class: 'flight-state-line', title: 'The acceleration the thrusters give, by hand and for the assists. Keys 1 to 9 and the wheel pick a level; a value written here is used until a level is picked again. More than 3 g is beyond crew comfort.' },
+    [node('span', { text: 'Throttle' }), node('span', { class: 'flight-throttle' }, [throttleLevel, throttleInput, node('span', { class: 'unit', text: 'm/s²' }), throttleG])]), accelerationPanel.rows);
+  const cableStatus = node('output', { class: 'flight-cable-status' });
+  accelerationPanel.append(node('div', { class: 'flight-state-line', title: 'A cable from the ship to a ring that slides freely along the rotation axis. It keeps the ship within its length of the axis; its pull towards the axis is part of the acceleration the crew feels.' },
+    [node('label', { class: 'fcheck' }, [cableBox, 'Cable to axis']), node('span', { class: 'flight-cable-length' }, [cableInput, ' m', cableStatus])]));
+  for (const panel of [placePanel, motionPanel, accelerationPanel]) panel.classList.add('flight-state');
+  // under each globe, on a line of its own: the angle between its two directions
+  const angleLine = (panel, name, title) => {
+    const value = node('output');
+    panel.insertBefore(node('div', { class: 'flight-state-line flight-angle', title }, [node('span', { text: name }), value]), panel.querySelector('.flight-head').nextSibling);
+    return value;
+  };
+  const angles = {
+    place: angleLine(placePanel, 'View to centre', 'The angle between where the eye looks and the centre of the habitat'),
+    motion: angleLine(motionPanel, 'Nose to motion', 'The angle between the nose and the motion, in the frame of the panels: 0° flying nose first, 180° tail first'),
+    acceleration: angleLine(accelerationPanel, 'Nose to thrust', 'The angle between the nose and the thrust: 0° thrusting forward, 180° backward'),
+  };
 
   // key reference
   const keyList = node('dl');
   for (const [keys, what] of KEY_REFERENCE) keyList.append(node('dt', { text: keys }), node('dd', { text: what }));
   const keysPanel = node('div', { class: 'flight-panel flight-keys' }, [node('h3', { text: 'Keys' }), keyList]);
-  const side = node('div', { class: 'flight-side' }, [startPanel, guidePanel, keysPanel]);
+  const side = node('div', { class: 'flight-side' }, [keysPanel]);
 
   const notice = node('div', { class: 'flight-notice', role: 'status', hidden: '' });
+  // while the ship holds on to a surface: what it touches, and the way to fly on through it
+  const flyThroughButton = button('Fly through ', 'Let go of the surface and fly on through it, with the velocity the ship had when it touched (T)', 'strong');
+  flyThroughButton.append(node('kbd', { text: 'T' }));
+  flyThroughButton.addEventListener('click', () => setContact(false));
+  const contactText = node('span');
+  const contactPrompt = node('div', { class: 'flight-contact', hidden: '' }, [contactText, flyThroughButton]);
   const hint = node('div', { class: 'flight-hint' });
+  // Ride along, when the throttle cannot hold the ship against the spin: set the throttle to what is needed, hold
+  // the ship with a cable to the axis, or try anyway (the ship drifts outward)
+  const rideText = node('span');
+  const rideThrottleButton = button('', 'Set the throttle to what riding along needs here, and a little more for the braking', 'strong');
+  const rideCableButton = button('', 'Attach a cable to the axis, as long as the ship is far from it: it holds the ship, the thrusters only brake');
+  const rideAnywayButton = button('Try anyway', 'Ride along with this throttle: the ship cannot keep its place and drifts outward');
+  const rideCancelButton = button('Cancel', 'Leave Ride along off');
+  const ridePrompt = node('div', { class: 'flight-contact flight-ride', hidden: '', role: 'alertdialog', 'aria-label': 'Ride along needs more thrust' },
+    [rideText, node('span', { class: 'flight-ride-choices' }, [rideThrottleButton, rideCableButton, rideAnywayButton, rideCancelButton])]);
 
   // the assists: one may be on at a time
   const assistButtons = {};
@@ -156,10 +239,18 @@ export function createFlight(overlay, viewer, hooks = {}) {
       const b = button(text + ' ', what);
       b.append(node('kbd', { text: key }));
       b.setAttribute('aria-pressed', 'false');
-      b.addEventListener('click', () => setAssist(assist === id ? null : id));
+      b.addEventListener('click', () => chooseAssist(id));
       assistButtons[id] = b;
       return b;
     })]);
+  const viewBar = node('div', { class: 'flight-assists flight-views', role: 'group', 'aria-label': 'Turn the nose' }, [node('span', { text: 'Face' }),
+    ...FACES.map(([id, text, key, what]) => {
+      const b = button(text + ' ', what);
+      b.append(node('kbd', { text: key }));
+      b.addEventListener('click', () => face(id));
+      return b;
+    })]);
+  const lower = node('div', { class: 'flight-lower' }, [assistBar, viewBar]);
 
   // controls for touch screens: held buttons for thrust and roll, taps for throttle, warp and pause
   const touchHold = node('div', { class: 'flight-pad' }, TOUCH_HOLD.map(([code, label, text]) => {
@@ -176,17 +267,29 @@ export function createFlight(overlay, viewer, hooks = {}) {
   ]);
   const touch = node('div', { class: 'flight-touch' }, [touchHold, touchTap]);
 
-  overlay.replaceChildren(viewEl, hudEl, bar, side, notice, assistBar, hint, touch);
+  overlay.replaceChildren(viewEl, hudEl, bar, side, notice, contactPrompt, ridePrompt, lower, hint, touch);
+  hud.left.prepend(framePanel);
 
   // ---------- the flight ----------
   let scene = null, size = null, levels = [], level = fc.DEFAULT_THROTTLE_LEVEL, margin = 0.5;
   let start = null;          // {id, name, frame, position, velocity, assist, look}
   let state = null, hullAngle = 0, paused = false, spinning = true;
-  let assist = null;         // 'stop', 'match', 'hold' or none
+  let assist = null;         // 'stop', 'hold', 'dock' or none
+  let dock = null;           // the plan of the dock assist, renewed every picture while it is on
+  let docked = false;        // the dock assist has arrived, for the notice
+  let cable = null;          // {length} of the cable to the axis, or none
+  let contactOn = true;      // whether the ship holds on to surfaces or flies through them
+  let touched = null;        // {v, hullAngle, corotating}: the velocity of the ship when it touched the surface it holds on to
+  let coords = 'cartesian', corotating = false;   // the frame of the panels, of the heading markers and of Face
+  const limit = 'throttle';  // Ride along and Dock thrust within the throttle; what more they need is asked for
+  let rideAsk = null;        // {needs}: Ride along waits for the pilot to choose, the throttle being too low
+  let customThrottle = null; // a throttle written in the panel, in m/s2, or none: the level
+  let lastReadouts = null;
+  let viewQ = [0, 0, 0, 1];  // the orientation of the eye in the last picture
+  let stateDrawn = -Infinity;
   let surface = null;        // the nearest surface, from the viewer
   let contact = false;       // the ship holds on to it
   let settle = false;        // the start inside the hull still has to be let down to the floor below
-  const guide = { on: false, steps: [], index: 0, drawn: -Infinity, shown: '' };
   let open = false, raf = 0, last = 0, inerted = [];
   const held = new Set();                 // key codes and touch buttons that are down
   const look = { yaw: 0, pitch: 0 };      // turning asked for since the last picture, in radians
@@ -202,16 +305,103 @@ export function createFlight(overlay, viewer, hooks = {}) {
   }
   function updateHint() {
     const touching = overlay.classList.contains('touch');
+    contactPrompt.hidden = !contact;
+    if (contact) contactText.textContent = 'Holding on to the ' + ((surface && SURFACE_NAMES[surface.group]) || 'surface') + '. Thrust away to leave it, or';
     hint.textContent = paused ? 'Paused. Space goes on.'
-      : contact ? 'In contact. Thrust away from the surface to leave it.'
       : locked ? 'Esc releases the mouse.'
       : touching ? 'Drag the view to look around.'
       : 'Click into the view to steer with the mouse, or drag it. Esc closes the flight.';
   }
+  // An assist the pilot picks: again the one that is on switches it off. Ride along first checks whether the
+  // throttle can hold the ship against the spin, and asks if not.
+  function chooseAssist(id) {
+    askRide(null);
+    if (assist === id) { setAssist(null); return; }
+    if (id === 'hold' && rideNeeds() !== null) { setAssist(null); askRide({ needs: rideNeeds() }); return; }
+    setAssist(id);
+  }
+  // what riding along needs here, if the throttle does not give it; else null
+  function rideNeeds() {
+    const needs = fc.rideAlongNeeds(state, omegaNow(), cable);
+    return needs > throttleNow() * (1 + 1e-9) ? needs : null;
+  }
+  // a throttle a little above what is needed, rounded up to three digits
+  const throttleFor = needs => { const x = needs * 1.1, unit = Math.pow(10, Math.floor(Math.log10(x)) - 2); return Number((Math.ceil(x / unit) * unit).toPrecision(3)); };
+  // While it asks, the flight is paused.
+  let pausedBeforeAsk = false;
+  function askRide(ask) {
+    if (ask && !rideAsk) { pausedBeforeAsk = paused; paused = true; }
+    else if (!ask && rideAsk) paused = pausedBeforeAsk;
+    rideAsk = ask;
+    ridePrompt.hidden = !ask;
+    updateHint();
+    hud.refresh();
+    if (!ask) return;
+    const radius = Math.hypot(state.r[0], state.r[1]);
+    rideText.textContent = 'Riding along ' + formatLength(radius) + ' from the axis needs ' + formatAcceleration(ask.needs) + ' (' + formatG(ask.needs / fc.STANDARD_GRAVITY)
+      + '); the throttle gives ' + formatAcceleration(throttleNow()) + '.';
+    rideThrottleButton.textContent = 'Throttle ' + fieldText(throttleFor(ask.needs)) + ' m/s²';
+    rideCableButton.textContent = (cable ? 'Shorten cable to ' : 'Cable to axis, ') + formatLength(radius);
+  }
+  rideThrottleButton.addEventListener('click', () => {
+    if (!rideAsk) return;
+    customThrottle = throttleFor(rideAsk.needs);
+    throttleInput.classList.remove('invalid');
+    askRide(null);
+    setAssist('hold');
+    notify('Throttle ' + formatAcceleration(customThrottle) + ': Ride along holds the ship.');
+  });
+  rideCableButton.addEventListener('click', () => {
+    if (!rideAsk) return;
+    const radius = Math.hypot(state.r[0], state.r[1]);
+    cable = { length: radius };
+    cableBox.checked = true;
+    cableInput.disabled = false;
+    cableInput.classList.remove('invalid');
+    cableInput.value = fieldText(radius);
+    askRide(null);
+    setAssist('hold');
+    notify('Cable of ' + formatLength(radius) + ' to the axis: it holds the ship, the thrusters brake.');
+  });
+  rideAnywayButton.addEventListener('click', () => { askRide(null); setAssist('hold'); notify('Ride along within the throttle: the ship drifts outward.'); });
+  rideCancelButton.addEventListener('click', () => askRide(null));
   function setAssist(next) {
     assist = fc.ASSISTS.includes(next) ? next : null;
+    if (assist) setThrustTo(null);
     for (const [id, b] of Object.entries(assistButtons)) b.setAttribute('aria-pressed', String(id === assist));
+    docked = false;
+    if (assist === 'dock') planDock();
     hud.refresh();
+  }
+  // the velocity that the heading markers, the motion globe and Face use: the inertial one, or against the hull
+  const omegaNow = () => (spinning ? size.rotationRate : 0);
+  const shownVelocity = () => {
+    const w = corotating ? omegaNow() : 0;
+    return [state.v[0] + w * state.r[1], state.v[1] - w * state.r[0], state.v[2]];
+  };
+  // Turns the ship once, so that its nose points along the motion (in the frame of the panels), against it, or at
+  // the centre. The ship keeps its up as far as it can. Then it is steered as before.
+  function face(id) {
+    const v = shownVelocity();
+    const direction = id === 'centre' ? state.r.map(x => -x) : id === 'retrograde' ? v.map(x => -x) : v;
+    const scaleOf = id === 'centre' ? margin : 1e-6;
+    if (!(Math.hypot(...direction) > scaleOf)) {
+      notify(id === 'centre' ? 'The ship is at the centre.' : corotating ? 'The ship does not move against the hull.' : 'The ship does not move relative to the habitat.');
+      return;
+    }
+    const to = state.r.map((x, i) => x + direction[i]);
+    state = Object.assign({}, state, { q: fc.lookAt(state.r, to, fc.rotate(state.q, [0, 1, 0])) });
+    free.yaw = free.pitch = look.yaw = look.pitch = 0;
+    stateDrawn = -Infinity;
+  }
+  // Where the hull meets the axis, on the side of the Sun and on the other: the first hull or floor that a ray
+  // along the axis from outside meets. Without one the dock assist flies to the centre.
+  function planDock() {
+    const far = 3 * size.boundingRadius;
+    const groups = ['hull', 'floors'];
+    const top = viewer.flight.hit([0, 0, far], [0, 0, 0], hullAngle, hullAngle, groups);
+    const bottom = viewer.flight.hit([0, 0, -far], [0, 0, 0], hullAngle, hullAngle, groups);
+    dock = fc.dockPlan(scene, { top: top ? top.point[2] : null, bottom: bottom ? bottom.point[2] : null }, margin);
   }
 
   // the start to use for what a link or the caller asks for
@@ -219,45 +409,40 @@ export function createFlight(overlay, viewer, hooks = {}) {
     const named = fc.namedStarts(scene);
     const numbers = a => Array.isArray(a) && a.length === 3 && a.every(x => typeof x === 'number' && isFinite(x));
     if (wanted && wanted.id === 'custom' && numbers(wanted.position) && numbers(wanted.velocity)) {
+      if (wanted.assist === 'match') wanted = Object.assign({}, wanted, { assist: 'hold' });   // links of before the two were one
       return { id: 'custom', name: 'Custom', frame: wanted.frame === 'rotating' ? 'rotating' : 'inertial', position: wanted.position.slice(),
                velocity: wanted.velocity.slice(), assist: fc.ASSISTS.includes(wanted.assist) ? wanted.assist : null, look: wanted.look === 'along' ? 'along' : 'centre' };
     }
     return named.find(s => wanted && s.id === wanted.id) || named[0];
   }
   function showStart() {
-    const fields = FRAME_FIELDS[start.frame];
     startSelect.value = start.id;
-    frameSelect.value = start.frame;
-    assistSelect.value = start.assist || '';
-    for (const key of ['position', 'velocity']) {
-      inputs[key].forEach((input, i) => {
-        input.value = fieldText(start[key][i]);
-        input.classList.remove('invalid');
-        input.setAttribute('aria-label', fields[key][i]);
-        fieldLabels[key][i].textContent = fields[key][i];
-      });
-    }
-    positionUnit.textContent = fields.positionUnit;
-    startNote.textContent = fields.note;
   }
   function restart() {
+    askRide(null);
     state = fc.initialState(start, scene);
     level = fc.DEFAULT_THROTTLE_LEVEL;
+    customThrottle = null;
     hullAngle = 0;
     paused = false;
     contact = false;
+    touched = null;
     surface = null;
     free.yaw = free.pitch = look.yaw = look.pitch = 0;
-    setAssist(start.assist);
+    // riding along beside the rim asks if the throttle is too low; on a floor the floor holds the ship
+    const ask = start.assist === 'hold' && start.look !== 'along' && rideNeeds() !== null;
+    setAssist(ask ? null : start.assist);
+    if (ask) askRide({ needs: rideNeeds() });
     settle = start.look === 'along';
-    guide.index = 0;
-    guide.drawn = -Infinity;
+    stateDrawn = -Infinity;
     updateHint();
-    if (hooks.onStart) {
-      hooks.onStart(start.id === 'custom'
-        ? { id: 'custom', frame: start.frame, position: start.position.slice(), velocity: start.velocity.slice(), assist: start.assist, look: start.look }
-        : { id: start.id });
-    }
+    reportStart();
+  }
+  function reportStart() {
+    if (!hooks.onStart) return;
+    hooks.onStart(start.id === 'custom'
+      ? { id: 'custom', frame: start.frame, position: start.position.slice(), velocity: start.velocity.slice(), assist: start.assist, look: start.look }
+      : { id: start.id });
   }
   function setStart(next) {
     start = next;
@@ -271,28 +456,17 @@ export function createFlight(overlay, viewer, hooks = {}) {
     if (startSelect.value === 'custom') setStart(custom({}));
     else setStart(resolveStart({ id: startSelect.value }));
   });
-  frameSelect.addEventListener('change', () => {
-    // the same start, written in the other frame
-    const written = fc.describeMotion(fc.startMotion(start, scene), frameSelect.value, scene);
-    setStart(custom({ frame: frameSelect.value, position: written.position, velocity: written.velocity }));
-  });
-  assistSelect.addEventListener('change', () => setStart(custom({ assist: assistSelect.value || null })));
-  for (const key of ['position', 'velocity']) {
-    for (const input of inputs[key]) {
-      input.addEventListener('change', () => {
-        const read = k => inputs[k].map(field => {
-          const value = field.value.trim() === '' ? NaN : Number(field.value.trim().replace(',', '.'));
-          field.classList.toggle('invalid', !isFinite(value));
-          return value;
-        });
-        const position = read('position'), velocity = read('velocity');
-        if (frameSelect.value === 'rotating' && position[0] < 0) { inputs.position[0].classList.add('invalid'); return; }
-        if ([...position, ...velocity].every(isFinite)) setStart(custom({ frame: frameSelect.value, position, velocity }));
-      });
-      input.addEventListener('keydown', event => { if (event.key === 'Enter') input.blur(); });
-    }
-  }
   restartButton.addEventListener('click', () => restart());
+  // the place and motion of now become the start, written in the coordinates of the panel; the flight goes on
+  keepButton.addEventListener('click', () => {
+    const frame = corotating ? 'rotating' : 'inertial';   // the frames a start knows
+    const written = fc.describeState(state, frame, omegaNow(), hullAngle);
+    const rounded = v => v.map(x => (Math.abs(x) < 1e-6 ? 0 : Number(x.toPrecision(9))));
+    start = custom({ frame, position: rounded(written.position), velocity: rounded(written.velocity), assist, look: 'centre' });
+    showStart();
+    reportStart();
+    notify('This place and motion are the start now' + (assist ? ', with the assist on.' : '.'));
+  });
   linkButton.addEventListener('click', async () => {
     try {
       await navigator.clipboard.writeText(hooks.link ? hooks.link() : location.href);
@@ -302,9 +476,199 @@ export function createFlight(overlay, viewer, hooks = {}) {
     }
   });
 
+  // ---------- the panels of place, motion and acceleration ----------
+  function showFrame() {
+    coordsToggle.set(coords);
+    rotationToggle.set(corotating ? 'corotating' : 'inertial');
+    for (const key of KEYS) {
+      fields[key].forEach((cell, i) => {
+        const name = i === 3 ? TOTAL_NAMES[key] : FIELD_NAMES[coords][key][i];
+        cell.setAttribute('aria-label', name);
+        cell.classList.remove('invalid');
+        fieldNames[key][i].textContent = name;
+      });
+      units[key].textContent = typeof UNITS[key] === 'string' ? UNITS[key] : UNITS[key][coords];
+    }
+    units.velocity.textContent += corotating ? ', against the hull' : ', inertial';
+    const cartesian = corotating ? ['x′', 'y′', 'z'] : ['x', 'y', 'z'];
+    placeGlobe.setAxes(coords === 'cylindrical' ? ['0°', '90°', 'Sun'] : cartesian);
+    for (const globe of [motionGlobe, accelerationGlobe]) globe.setAxes(coords === 'cylindrical' ? ['out', 'along', 'Sun'] : cartesian);
+    stateDrawn = -Infinity;
+    hud.refresh();
+  }
+  // a number of the panels, with rounding leftovers written as zero
+  const liveText = x => fieldText(Math.abs(x) < 1e-6 ? 0 : x);
+  const throttleNow = () => (customThrottle !== null ? customThrottle : levels[level]);
+  function drawState(force) {
+    const now = performance.now();
+    if (!force && now - stateDrawn < STATE_INTERVAL_MS) return;
+    stateDrawn = now;
+    const written = fc.describeIn(state, coords, corotating, omegaNow(), hullAngle);
+    const thrust = thrustInPanel();
+    const values = { position: written.position, velocity: written.velocity, acceleration: thrust };
+    const totals = { position: Math.hypot(...state.r), velocity: Math.hypot(...written.velocity), acceleration: Math.hypot(...thrust) };
+    for (const key of KEYS) {
+      fields[key].forEach((cell, i) => {
+        if (document.activeElement === cell) return;   // the pilot is writing in it
+        const value = i === 3 ? totals[key] : values[key][i];
+        const text = key === 'acceleration' ? (Math.abs(value) < 1e-9 ? '0' : String(Number(value.toPrecision(4)))) : liveText(value);
+        if (cell.value !== text) cell.value = text;
+        cell.classList.remove('invalid');
+      });
+    }
+    setOffButton.hidden = !state.setThrust;
+    // the throttle: its level or "own", the value, and in g
+    const throttle = throttleNow();
+    const levelText = customThrottle !== null ? 'own' : (level + 1) + '/' + levels.length;
+    if (throttleLevel.textContent !== levelText) throttleLevel.textContent = levelText;
+    if (document.activeElement !== throttleInput) { const text = fieldText(throttle); if (throttleInput.value !== text) throttleInput.value = text; }
+    const gText = formatG(throttle / fc.STANDARD_GRAVITY);
+    if (throttleG.textContent !== gText) throttleG.textContent = gText;
+    throttleG.classList.toggle('warn', throttle > fc.COMFORT_LIMIT_G * fc.STANDARD_GRAVITY);
+    drawGlobes(written, thrust);
+  }
+  // what the thrusters give now, in the axes of the panels
+  function thrustInPanel() {
+    const vector = lastReadouts && !contact ? lastReadouts.thrustVector : state.setThrust && !contact ? fc.acceleration(state) : [0, 0, 0];
+    return fc.vectorIn(vector, state.r, coords, corotating, hullAngle);
+  }
+  // the nose in the axes of the panels, for a vector that has no direction yet
+  const noseInPanel = cartesian => fc.vectorIn(fc.rotate(state.q, [0, 0, -1]), state.r, cartesian ? 'cartesian' : coords, corotating, hullAngle);
+  // A thrust that stays set, in the axes of the panels (or none): it replaces an assist, the thrust keys override it.
+  function setThrustTo(a) {
+    if (!state) return;
+    const on = a && a.some(x => x !== 0);
+    state = Object.assign({}, state, { setThrust: on ? fc.setThrust(coords, corotating, a, omegaNow(), hullAngle, state.t) : null });
+    if (on && assist) setAssist(null);
+    if (on) { contact = contact && fc.touching(state, surface, omegaNow(), margin); updateHint(); }
+    lastReadouts = null;
+    setOffButton.hidden = !on;
+    stateDrawn = -Infinity;
+    hud.refresh();
+  }
+  setOffButton.addEventListener('click', () => setThrustTo(null));
+  // The globes, in the frame of the panels: where the ship is seen from the centre; where it moves and its nose
+  // points; the acceleration the crew feels and the nose. In cylindrical coordinates the place is drawn about the
+  // axis and the vectors in radial, tangential and axial at the place of the ship.
+  function drawGlobes(written, thrust) {
+    const cylinder = coords === 'cylindrical';
+    const place = cylinder ? fc.fromCylindrical(written.position, [0, 0, 0]).r : written.position;
+    const distance = Math.hypot(...place);
+    const view = fc.vectorIn(fc.rotate(viewQ, [0, 0, -1]), state.r, 'cartesian', corotating, hullAngle);
+    const motion = written.velocity;
+    const nose = noseInPanel(false);
+    const speed = Math.hypot(...motion);
+    const moving = speed > 1e-6;
+    const against = corotating ? ' against the hull' : '';
+    placeGlobe.update([
+      { direction: view, className: 'view', label: 'view', title: 'Where the eye looks' },
+      { direction: place, className: 'ship', label: 'ship', title: 'The ship, ' + formatLength(distance) + ' from the centre' },
+    ]);
+    motionGlobe.update([
+      { direction: nose, className: 'nose', label: 'nose', title: 'The nose' },
+      { direction: moving ? motion : [0, 0, 0], className: 'motion', label: 'motion', title: 'The motion' + against + ', ' + formatSpeed(speed) },
+    ]);
+    const total = Math.hypot(...thrust);
+    accelerationGlobe.update([
+      { direction: nose, className: 'nose', label: 'nose', title: 'The nose' },
+      { direction: total > 1e-9 ? thrust : [0, 0, 0], className: 'acceleration', label: 'thrust', title: 'The acceleration the thrusters give, ' + formatAcceleration(total) },
+    ]);
+    const degrees = (a, b) => fc.angleBetween(a, b).toFixed(0) + '°';
+    const write = (out, text) => { if (out.textContent !== text) out.textContent = text; };
+    write(angles.place, distance > 0 ? degrees(view, place.map(x => -x)) : 'at the centre');
+    write(angles.motion, moving ? degrees(motion, nose) : 'at rest' + against);
+    write(angles.acceleration, total > 1e-9 ? degrees(thrust, nose) : 'coasting');
+    // the cable: its pull while taut
+    const c = lastReadouts && lastReadouts.cable;
+    write(cableStatus, !c ? '' : c.taut ? 'pull ' + formatAcceleration(c.tension) : 'slack');
+    cableStatus.classList.toggle('on', !!(c && c.taut));
+  }
+  // A field of place or motion that the pilot changed: the ship is put there, the other fields as they are now.
+  // A length: the vector keeps its direction, or takes `otherwise` if it has none.
+  const withLength = (vector, size, otherwise) => {
+    const now = Math.hypot(...vector);
+    const direction = now > 1e-9 ? vector : otherwise;
+    const n = Math.hypot(...direction);
+    return n > 0 ? direction.map(x => x * size / n) : direction.slice();
+  };
+  function placeShip(coordsUsed, written) {
+    const motion = fc.motionFrom(coordsUsed, corotating, written.position, written.velocity, omegaNow(), hullAngle);
+    state = Object.assign({}, state, { r: motion.r, v: motion.v, warp: 1 });
+    contact = false;
+    touched = null;
+    surface = null;
+    updateHint();
+    drawState(true);
+    hud.refresh();
+  }
+  for (const key of KEYS) {
+    fields[key].forEach((input, i) => {
+      input.addEventListener('change', () => {
+        const value = parseField(input.value);
+        const valid = isFinite(value) && !(i === 3 && value < 0) && !(coords === 'cylindrical' && key === 'position' && i === 0 && value < 0);
+        input.classList.toggle('invalid', !valid);
+        if (!valid) return;
+        if (key === 'acceleration') {
+          const thrust = thrustInPanel();
+          if (i < 3) thrust[i] = value;
+          setThrustTo(i < 3 ? thrust : withLength(thrust, value, noseInPanel(false)));
+          return;
+        }
+        if (i < 3) {
+          const written = fc.describeIn(state, coords, corotating, omegaNow(), hullAngle);
+          written[key][i] = value;
+          placeShip(coords, written);
+          return;
+        }
+        // a length: in Cartesian coordinates of the frame of the panels, where it is the plain length
+        const written = fc.describeIn(state, 'cartesian', corotating, omegaNow(), hullAngle);
+        written[key] = withLength(written[key], value, key === 'position' ? [1, 0, 0] : noseInPanel(true));
+        placeShip('cartesian', written);
+      });
+      input.addEventListener('keydown', event => { if (event.key === 'Enter') input.blur(); });
+    });
+  }
+  throttleInput.addEventListener('change', () => {
+    const value = parseField(throttleInput.value);
+    const valid = value > 0 && isFinite(value);
+    throttleInput.classList.toggle('invalid', !valid);
+    if (!valid) return;
+    customThrottle = value;
+    stateDrawn = -Infinity;
+    hud.refresh();
+  });
+  throttleInput.addEventListener('keydown', event => { if (event.key === 'Enter') throttleInput.blur(); });
+  function setCable(on) {
+    cableBox.checked = on;
+    if (!on) { cable = null; cableInput.disabled = true; hud.refresh(); return; }
+    let length = parseField(cableInput.value);
+    if (!(length > 0)) {
+      // a little longer than the ship is far from the axis now, so that the cable is not taut at once
+      const radius = Math.hypot(state.r[0], state.r[1]);
+      const wanted = Math.max(1.01 * radius, 0.01 * size.rotationalRadius);
+      const digits = Math.pow(10, Math.floor(Math.log10(wanted)) - 2);
+      length = Math.ceil(wanted / digits) * digits;
+      length = Number(length.toPrecision(3));
+      cableInput.value = fieldText(length);
+    }
+    cable = { length };
+    cableInput.disabled = false;
+    hud.refresh();
+  }
+  cableBox.addEventListener('change', () => setCable(cableBox.checked));
+  cableInput.addEventListener('change', () => {
+    const length = parseField(cableInput.value);
+    cableInput.classList.toggle('invalid', !(length > 0));
+    if (length > 0 && cable) { cable = { length }; hud.refresh(); }
+  });
+  cableInput.addEventListener('keydown', event => { if (event.key === 'Enter') cableInput.blur(); });
+
   // ---------- controls ----------
   function setLevel(index) {
     level = Math.min(levels.length - 1, Math.max(0, index));
+    customThrottle = null;
+    throttleInput.classList.remove('invalid');
+    stateDrawn = -Infinity;
     hud.refresh();
   }
   function warpStep(direction) {
@@ -326,13 +690,6 @@ export function createFlight(overlay, viewer, hooks = {}) {
     panel.hidden = !shown;
     buttonEl.setAttribute('aria-expanded', String(shown));
   }
-  startButton.addEventListener('click', () => setPanel(startPanel, startButton, startPanel.hidden));
-  guideButton.addEventListener('click', () => {
-    guide.on = guidePanel.hidden;
-    guide.index = 0;
-    guide.drawn = -Infinity;
-    setPanel(guidePanel, guideButton, guide.on);
-  });
   keysButton.addEventListener('click', () => {
     setPanel(keysPanel, keysButton, keysPanel.hidden);
     try { localStorage.setItem('sh-flight-keys', keysPanel.hidden ? '0' : '1'); } catch (e) { /* storage is optional */ }
@@ -344,6 +701,27 @@ export function createFlight(overlay, viewer, hooks = {}) {
     overlay.focus({ preventScroll: true });
   });
   spinBox.addEventListener('change', () => { spinning = spinBox.checked; hud.refresh(); });
+  // Contact or fly through. A ship that holds on to a surface and is let go flies on with the velocity it had when
+  // it touched, turned with the hull as far as the hull has turned since, if the surface turns with it.
+  function setContact(on) {
+    contactOn = on;
+    contactToggle.set(on ? 'on' : 'off');
+    let text = on ? 'Contact: the ship holds on to what it touches.' : 'Fly through: the ship passes through the surfaces.';
+    if (!on && contact) {
+      if (touched) {
+        const turned = touched.corotating ? hullAngle - touched.hullAngle : 0;
+        const c = Math.cos(turned), sn = Math.sin(turned), u = touched.v;
+        const v = [c * u[0] - sn * u[1], sn * u[0] + c * u[1], u[2]];
+        state = Object.assign({}, state, { v });
+        text = 'Fly through: the ship flies on at ' + formatSpeed(Math.hypot(...v)) + ', as when it touched.';
+      }
+      contact = false;
+      touched = null;
+    }
+    notify(text);
+    updateHint();
+    hud.refresh();
+  }
   helperBox.addEventListener('change', () => viewer.setVisible('helper', helperBox.checked));
   fullButton.addEventListener('click', () => {
     if (document.fullscreenElement) document.exitFullscreen();
@@ -372,9 +750,11 @@ export function createFlight(overlay, viewer, hooks = {}) {
     const digit = /^(?:Digit|Numpad)([1-9])$/.exec(code);
     if (code === 'AltLeft' || code === 'AltRight') held.add('Alt');
     else if (HOLD_KEYS.has(code)) held.add(code);
-    else if (event.repeat) known = digit || ['Comma', 'Period', 'Space', 'Backspace'].includes(code) || !!ASSIST_KEYS[code];
+    else if (event.repeat) known = digit || ['Comma', 'Period', 'Space', 'Backspace', CONTACT_KEY].includes(code) || !!ASSIST_KEYS[code] || !!FACE_KEYS[code];
     else if (digit) setLevel(Number(digit[1]) - 1);
-    else if (ASSIST_KEYS[code]) setAssist(assist === ASSIST_KEYS[code] ? null : ASSIST_KEYS[code]);
+    else if (ASSIST_KEYS[code]) chooseAssist(ASSIST_KEYS[code]);
+    else if (FACE_KEYS[code]) face(FACE_KEYS[code]);
+    else if (code === CONTACT_KEY) setContact(!contactOn);
     else if (code === 'Comma') warpStep(-1);
     else if (code === 'Period') warpStep(1);
     else if (code === 'Space') togglePause();
@@ -457,23 +837,26 @@ export function createFlight(overlay, viewer, hooks = {}) {
     }
     const turning = yaw !== 0 || pitch !== 0 || roll !== 0;
     const thrust = fc.thrustDirection({ forward: held.has('KeyW'), back: held.has('KeyS'), left: held.has('KeyA'), right: held.has('KeyD'), up: held.has('KeyR'), down: held.has('KeyF') });
-    state = Object.assign({}, state, { q: turning ? fc.turn(state.q, yaw, pitch, roll) : state.q, thrust, throttle: levels[level] });
+    state = Object.assign({}, state, { q: turning ? fc.turn(state.q, yaw, pitch, roll) : state.q, thrust, throttle: throttleNow() });
 
     const omega = spinning ? size.rotationRate : 0;
     if (settle && viewer.flight.surfacesReady) settleOnFloor(omega);
     surface = viewer.flight.nearest(state.r, hullAngle);
+    if (assist === 'dock') planDock();
     if (!paused) {
       const before = state.t, warp = state.warp, from = state.r;
       const was = contact;
-      contact = fc.touching(state, surface, omega, margin);
+      contact = contactOn && fc.touching(state, surface, omega, margin);
+      if (contact && !was) touched = { v: state.v.slice(), hullAngle, corotating: !!surface.corotating };
       if (contact) {
         // the ship holds on: it is carried along by the surface
         state = fc.carry(state, dt * state.warp, surface.corotating ? omega : 0);
       } else {
-        let next = fc.advance(state, dt, { turning, scene, assist, rotationRate: omega });
+        let next = fc.advance(state, dt, { turning, scene, assist, rotationRate: omega, dock, cable, limit });
         // a surface on the way stops the ship
-        const struck = viewer.flight.hit(from, next.r, hullAngle, hullAngle + omega * (next.t - before));
+        const struck = contactOn && viewer.flight.hit(from, next.r, hullAngle, hullAngle + omega * (next.t - before));
         if (struck) {
+          touched = { v: next.v.slice(), hullAngle: hullAngle + omega * (next.t - before), corotating: !!struck.corotating };
           next = fc.land(next, from, struck, omega, margin);
           surface = Object.assign({ distance: margin / 2 }, struck);
           contact = true;
@@ -505,55 +888,30 @@ export function createFlight(overlay, viewer, hooks = {}) {
     const floorRadius = Math.hypot(below.point[0], below.point[1]);
     state = fc.atRadius(state, floorRadius - Math.min(fc.EYE_HEIGHT, 0.5 * (floorRadius - radius + fc.EYE_HEIGHT)), omega);
   }
+  // the orientation of the eye: the ship's, turned by free look while Alt is held
+  const eye = () => (free.yaw || free.pitch ? fc.turn(state.q, free.yaw, free.pitch, 0) : state.q);
   function draw() {
-    const viewQ = free.yaw || free.pitch ? fc.turn(state.q, free.yaw, free.pitch, 0) : state.q;
+    viewQ = eye();
     const range = Math.hypot(state.r[0], state.r[1], state.r[2]);
     // The picture reaches from just before the nearest part to behind the whole scene, wherever the ship is.
     // Without a known surface, nothing is nearer than the bounding sphere.
     const nearest = surface ? surface.distance : Math.max(0, range - size.boundingRadius);
     const near = Math.max(Math.min(0.02, size.rotationalRadius * 1e-4), 0.3 * nearest);
     const far = 4 * (range + size.boundingRadius);
-    viewer.flight.draw({ r: state.r, q: viewQ, hullAngle, near, far });
     const omega = spinning ? size.rotationRate : 0;
-    const readouts = fc.readouts(state, Object.assign({}, scene, { rotationRate: omega }), { hullAngle, assist, surface, contact });
+    const readouts = fc.readouts(state, Object.assign({}, scene, { rotationRate: omega }), { hullAngle, assist, surface, contact, dock, cable, limit });
+    lastReadouts = readouts;
     readouts.habitat = fc.habitatData(scene);
-    hud.update({ readouts, viewQ, fieldOfView: viewer.flight.fieldOfView, r: state.r, v: state.v, level, levels: levels.length, paused, spinning });
-    if (guide.on) drawGuide(readouts);
+    viewer.flight.draw({ r: state.r, q: viewQ, hullAngle, near, far, cable: cable ? { taut: readouts.cable.taut } : null });
+    const forward = free.yaw || free.pitch ? fc.rotate(state.q, [0, 0, -1]) : null;   // the nose, while the eye looks elsewhere
+    hud.update({ readouts, viewQ, fieldOfView: viewer.flight.fieldOfView, r: state.r, v: shownVelocity(), forward, paused, spinning, corotating });
+    drawState(false);
+    if (readouts.dock && readouts.dock.docked !== docked) {
+      docked = readouts.dock.docked;
+      if (docked) notify((state.r[2] >= 0 ? dock.top : dock.bottom) !== null ? 'Docked at the hub.' : 'Arrived at the centre.');
+    }
   }
 
-  // The guided approach: the step in work shows its targets with the present values. A step is done when all its
-  // targets are met at once, then the next one is in work.
-  function drawGuide(readouts) {
-    const now = performance.now();
-    if (now - guide.drawn < GUIDE_INTERVAL_MS) return;
-    guide.drawn = now;
-    const format = { length: formatLength, speed: formatSpeed };
-    let check = null;
-    if (guide.index < guide.steps.length) {
-      check = fc.guideCheck(guide.steps[guide.index], readouts);
-      if (check.met) {
-        guide.index++;
-        notify(guide.index < guide.steps.length ? 'Step ' + guide.index + ' is done.' : 'The approach is done: the ship rides along with the rim.');
-        check = guide.index < guide.steps.length ? fc.guideCheck(guide.steps[guide.index], readouts) : null;
-      }
-    }
-    const items = guide.steps.map((step, i) => {
-      const done = i < guide.index, current = i === guide.index;
-      const lines = [node('b', { text: step.title + (done ? ' ✓' : '') })];
-      if (current) {
-        lines.push(node('p', { text: step.hint }));
-        lines.push(node('ul', {}, check.targets.map(target => {
-          const range = target.min > 0 ? format[target.unit](target.min) + ' to ' + format[target.unit](target.max)
-            : target.min < 0 ? 'within ±' + format[target.unit](target.max) : 'below ' + format[target.unit](target.max);
-          return node('li', { class: target.met ? 'met' : '' }, [node('span', { text: target.label + ': ' + format[target.unit](target.value) }), node('small', { text: range })]);
-        })));
-      }
-      return node('li', { class: done ? 'done' : current ? 'current' : '' }, lines);
-    });
-    if (guide.index >= guide.steps.length) items.push(node('li', { class: 'current finish' }, [node('b', { text: 'Done. The ship rides along with the rim.' })]));
-    const key = items.map(item => item.textContent + item.className).join('|') + (check ? check.targets.map(t => t.met).join('') : '');
-    if (key !== guide.shown) { guide.shown = key; guideList.replaceChildren(...items); }
-  }
 
   // ---------- opening and closing ----------
   function openFlight(options) {
@@ -565,20 +923,18 @@ export function createFlight(overlay, viewer, hooks = {}) {
     margin = fc.contactMargin(scene);
     spinning = true;
     spinBox.checked = true;
+    contactOn = true;
+    contactToggle.set('on');
+    cableInput.value = '';
     helperBox.checked = options.helper !== false;
     groundSelect.value = options.ground || 'plotHull';
     groundSelect.disabled = !hooks.setGround;
     title.textContent = 'Flight · ' + (options.name || 'habitat');
     hud.setName(options.name);
     startSelect.replaceChildren(...fc.namedStarts(scene).map(s => node('option', { value: s.id, text: s.name })), node('option', { value: 'custom', text: 'Custom' }));
-    guide.steps = fc.guideSteps(scene);
-    guide.on = false;
-    guide.shown = '';
-    setPanel(guidePanel, guideButton, false);
     let keysShown = window.innerWidth >= 900;
     try { const saved = localStorage.getItem('sh-flight-keys'); if (saved) keysShown = saved === '1'; } catch (e) { /* storage is optional */ }
     setPanel(keysPanel, keysButton, keysShown);
-    setPanel(startPanel, startButton, false);
     if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) overlay.classList.add('touch');
     held.clear();
     drags.clear();
@@ -591,6 +947,9 @@ export function createFlight(overlay, viewer, hooks = {}) {
     viewer.flight.enter(viewEl, { rotationalRadius: size.rotationalRadius, solarDistance: options.solarDistance });
     viewer.setVisible('helper', helperBox.checked);
     setStart(resolveStart(options.start));
+    setCable(false);
+    customThrottle = null;
+    showFrame();
 
     window.addEventListener('keydown', onKeyDown, true);
     window.addEventListener('keyup', onKeyUp, true);
@@ -641,6 +1000,16 @@ export function createFlight(overlay, viewer, hooks = {}) {
     set assist(next) { setAssist(next); },
     get surface() { return surface; },
     get contact() { return contact; },
-    get guideStep() { return guide.on ? guide.index : null; },
+    get cable() { return cable; },
+    set cable(next) { if (next && next.length > 0) { cableInput.value = fieldText(next.length); setCable(true); } else setCable(false); },
+    get contactOn() { return contactOn; },
+    set contactOn(on) { setContact(!!on); },
+    get rideAsk() { return rideAsk; },
+    get frame() { return { coords, corotating }; },
+    set frame(next) { coords = next.coords === 'cylindrical' ? 'cylindrical' : 'cartesian'; corotating = !!next.corotating; showFrame(); },
+    get throttle() { return throttleNow(); },
+    face,
+    get viewQ() { return viewQ; },
+    get dock() { return dock; },
   };
 }
