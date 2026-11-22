@@ -15,16 +15,21 @@
 //   start         initial conditions {frame, position, velocity, assist, look}. frame 'inertial': x, y, z and
 //                 vx, vy, vz. frame 'rotating': cylindrical coordinates that turn with the hull, position
 //                 [radius m, angle degrees, height m], velocity against the hull [radial, tangential, axial] m/s
-//   assist        null, 'stop' (brake against the centre), 'match' (brake against the hull) or 'hold' (keep
-//                 the place in the hull frame)
+//   assist        null, 'stop' (brake against the centre), 'hold' (ride along with the hull: brake against it and
+//                 keep the place in the hull frame) or 'dock' (fly to the docking point and stop there)
+//   dock          where the dock assist flies to, of dockPlan: {point, level, side, tolerance}
+//   cable         {length}: a cable from the ship to a ring that slides freely along the rotation axis. It keeps
+//                 the ship within `length` of the axis.
 //   surface       the nearest surface {distance, point, corotating}, found by the viewer
 //
 //   createState(values)                      a state, missing fields filled in
 //   step(state, dt)                          the state dt simulated seconds later, exact for constant thrust
-//   stepAssisted(state, dt, assist, omega)   the same with an assist, also exact
+//   stepAssisted(state, dt, assist, omega, dock)   the same with an assist, exact except for docking
+//   onCable(before, after, dt, cable)        the state `after` a step from `before`, with the cable holding the ship
 //   advance(state, frameSeconds, options)    one picture later: warp, step cap and automatic warp drop of 7.3 and 7.4
-//   acceleration(state)                      the acceleration the pilot commands, in I
-//   thrustAcceleration(state, assist, omega) what the thrusters deliver for pilot and assist together, in m/s2
+//   acceleration(state)                      the acceleration the pilot commands, in I: by hand, else the set thrust
+//   setThrust(coords, corotating, a, omega, hullAngle, t)   a thrust held in the axes of the panels, for state.setThrust
+//   thrustAcceleration(state, assist, omega, dt, dock)   what the thrusters deliver for pilot and assist, in m/s2
 //   isThrusting(state)
 //   thrustDirection(keys)                    body-frame thrust from {forward, back, left, right, up, down}
 //   turn(q, yaw, pitch, roll)                the orientation after turning about the ship's own axes
@@ -34,6 +39,10 @@
 //   toInertial({r, v}, omega, t)             and back
 //   toCylindrical({r, v})                    {position, velocity} in cylindrical coordinates about z
 //   fromCylindrical(position, velocity)      and back
+//   describeState(state, frame, omega, hullAngle)        {position, velocity} as the panels write them: 'inertial'
+//                                            x, y, z, or 'rotating' cylindrical in the hull frame
+//   motionFromFrame(frame, position, velocity, omega, hullAngle)   {r, v} in I, the inverse
+//   directionIn(direction, r, frame, hullAngle)          a direction of I in the axes of the frame at the place r
 //   readouts(state, scene, options)          what the HUD shows (7.6)
 //   closestApproach(r, v)                    {distance, time} of the closest approach to the centre if coasting
 //   habitatData(scene)                       rotation rate in rpm, rim speed, rotational radius
@@ -49,8 +58,8 @@
 //   touching(state, surface, omega, margin)  whether the ship holds on to the surface
 //   carry(state, dt, omega)                  the state of a ship that is carried along by a surface
 //   land(state, from, hit, omega, margin)    the state of a ship that flew into a surface: stopped just before it
-//   guideSteps(scene)                        the three steps of the guided approach, with their targets
-//   guideCheck(step, readouts)               which targets of a step are met
+//   dockPlan(scene, hub, margin)             the docking point: at the hull on the axis, else at the centre
+//   dockWaypoint(r, dock)                    where the dock assist flies to now: {point, phase}
 
 export const STANDARD_GRAVITY = 9.80665;   // m/s2, one g of the HUD
 export const COMFORT_LIMIT_G = 3;          // the HUD marks commanded accelerations above this
@@ -69,11 +78,11 @@ export const RIM_DISTANCE = 1.2;           // rotational radii, for riding the r
 export const HUB_MARGIN = 0.1;             // rotational radii above the hull, for parking at the hub
 export const EYE_HEIGHT = 1.7;             // m above the floor at which the start inside puts the ship
 export const INSIDE_DEPTH = [0.3, 0.05];   // the start inside lies this far inside the rim: of the hull's half height, at most of the rotational radius
-export const ASSISTS = ['stop', 'match', 'hold'];
+export const ASSISTS = ['stop', 'hold', 'dock'];
+export const ASSIST_LIMITS = ['free', 'throttle'];   // how 'hold' and 'dock' treat the forces of the hull frame
 export const ASSIST_FRAME_SECONDS = 1 / 60;   // the step for which the thrust of an assist is quoted in the HUD
-export const GUIDE_SPEED = 0.02;           // of the approach speed, or of the rim speed: what counts as stopped
-export const GUIDE_RANGE = 3;              // bounding radii: where the first step of the guide wants the ship
-export const GUIDE_RIM = [1.1, 1.5];       // rotational radii from the axis: where riding the rim is asked for
+export const DOCK_TIME = 2;                // s: near the docking point the dock assist closes in with this time constant
+export const DOCK_TOLERANCE = 0.002;       // rotational radii, plus the contact margin: what counts as arrived at a waypoint
 
 // ---- vectors and quaternions ----
 
@@ -181,9 +190,33 @@ export function isThrusting(state) {
   return state.throttle > 0 && length(state.thrust) > 0;
 }
 
-/** The commanded acceleration in the inertial frame, in m/s2. */
+/** The commanded acceleration in the inertial frame, in m/s2: the thrust keys, else the set thrust. */
 export function acceleration(state) {
-  return isThrusting(state) ? scale(rotate(state.q, normalize(state.thrust)), state.throttle) : [0, 0, 0];
+  if (isThrusting(state)) return scale(rotate(state.q, normalize(state.thrust)), state.throttle);
+  return state.setThrust ? setThrustVector(state) : [0, 0, 0];
+}
+
+/** A thrust that the pilot writes into the panel: it is held at a = [three numbers] in the axes of the panels,
+ *  coords 'cartesian' (x, y, z, turning with the hull if corotating) or 'cylindrical' ([radial, tangential,
+ *  axial] at the place of the ship). Only the axes count, no frame force is added: it is the acceleration the
+ *  crew feels. omega and hullAngle: the hull now, at the time t of the state. Put it into state.setThrust; the
+ *  thrust keys override it while they are held. */
+export function setThrust(coords, corotating, a, omega, hullAngle, t) {
+  const w = corotating ? omega : 0;
+  return { coords: coords === 'cylindrical' ? 'cylindrical' : 'cartesian', corotating: !!corotating, a: a.slice(), omega: w, phase: (corotating ? hullAngle : 0) - w * t };
+}
+
+// the set thrust of a state in I. It keeps its direction in I during a step, as the steps are short while it is on.
+function setThrustVector(state) {
+  const set = state.setThrust;
+  const angle = set.phase + set.omega * state.t;   // how far the axes of the panel have turned
+  const a = set.a;
+  if (set.coords === 'cylindrical') {
+    const radius = Math.hypot(state.r[0], state.r[1]);
+    const c = radius > 0 ? state.r[0] / radius : Math.cos(angle), sn = radius > 0 ? state.r[1] / radius : Math.sin(angle);
+    return [c * a[0] - sn * a[1], sn * a[0] + c * a[1], a[2]];
+  }
+  return set.corotating ? rotateZ(a, angle) : a.slice();
 }
 
 /** The state dt simulated seconds later. The thrust keeps its direction in the inertial frame during the step,
@@ -198,18 +231,55 @@ export function step(state, dt) {
 }
 
 // ---- assists (milestone 7) ----
-// 'stop' brakes the velocity against the centre, 'match' the velocity against the hull, each with the throttle of
-// the pilot and only while no thruster is fired by hand. 'hold' also brakes against the hull, and while the pilot
-// thrusts it cancels centrifugal and Coriolis force, so the ship flies in the hull frame as if the habitat stood
-// still. The braking against the hull is done in cylindrical coordinates: the speed around the axis is taken away
-// while the distance from the axis stays, so a ship that stands still beside the rim is spun up where it is and
-// not carried off. A ship at rest against the hull is turned with it exactly, attitude included: it does not drift.
+// 'stop' brakes the velocity against the centre, 'hold' the velocity against the hull, each with the throttle of
+// the pilot and only while no thruster is fired by hand. While the pilot thrusts, 'hold' cancels centrifugal and
+// Coriolis force, so the ship flies in the hull frame as if the habitat stood still. 'dock' flies to the docking
+// point on the axis and stops there, by way of a waypoint above the hull, so that it does not cut through it.
+// For 'hold' and 'dock' the limit says how honest they are:
+//   'free'       they steer in the hull frame. The throttle limits what they ask for there (braking, approach, the
+//                pilot's thrust); the centripetal and Coriolis part that keeps the ship in that frame comes on top
+//                without limit: at the rim of a 1 g habitat 1 g, far out more.
+//   'throttle'   all the thrust together stays within the throttle. 'hold' asks for the same as with 'free' and gets
+//                it while that fits; else it gets the same direction at the throttle, and the ship drifts. 'dock'
+//                steers in the inertial frame, where its waypoints on the axis stand still, so a ship that rode
+//                along first has to brake the speed of the rim.
+// The braking against the hull is done in cylindrical coordinates: the speed around the axis is taken away while
+// the distance from the axis stays, so a ship that stands still beside the rim is spun up where it is and not
+// carried off. A ship at rest against the hull is turned with it exactly, attitude included: it does not drift.
 
 // What pilot and assist ask for during a step of dt: an acceleration a, meant in one of three ways.
 //   'inertial'   in the axes of I
 //   'hull'       in the frame that turns with the hull, in the axes of I at the start of the step
 //   'cylinder'   [radial, tangential, axial] against the hull
-function command(state, assist, omega, dt) {
+// With a taut cable the pull towards the axis that an assist in the hull frame needs comes from the cable, not
+// from the thrusters: the command carries it as pull (m/s2), and only the rest counts against the throttle.
+function command(state, assist, omega, dt, dock, limit = 'free', cable = null) {
+  const asked = commandFree(state, assist, omega, dt, dock, limit);
+  if (asked.frame === 'inertial') return asked;
+  const total = thrustVectorOf(state, asked, omega);
+  const pull = cablePull(state, total, cable);
+  const inward = inwardOf(state, pull);
+  const thrust = sub(total, inward);
+  const size = length(thrust);
+  if (limit !== 'throttle' || size <= state.throttle * (1 + 1e-9)) return Object.assign({}, asked, { pull });
+  return { frame: 'inertial', a: add(inward, scale(thrust, state.throttle / size)), pull };
+}
+
+// how much of the acceleration `total` (in I) a cable takes: its part towards the axis, while the ship is at the
+// length of the cable
+function cablePull(state, total, cable) {
+  if (!cable || !(cable.length > 0)) return 0;
+  const radius = Math.hypot(state.r[0], state.r[1]);
+  if (!(radius > 0) || radius < cable.length * (1 - 1e-6)) return 0;
+  return Math.max(0, -(state.r[0] * total[0] + state.r[1] * total[1]) / radius);
+}
+// an acceleration of this size towards the axis, in I
+function inwardOf(state, size) {
+  const radius = Math.hypot(state.r[0], state.r[1]);
+  return size > 0 && radius > 0 ? [-size * state.r[0] / radius, -size * state.r[1] / radius, 0] : [0, 0, 0];
+}
+
+function commandFree(state, assist, omega, dt, dock, limit) {
   const manual = acceleration(state);
   const thrusting = isThrusting(state);
   const brake = velocity => {
@@ -217,7 +287,8 @@ function command(state, assist, omega, dt) {
     return speed > 0 && dt > 0 ? scale(velocity, -Math.min(state.throttle, speed / dt) / speed) : [0, 0, 0];
   };
   if (assist === 'hold' && thrusting) return { frame: 'hull', a: manual };
-  if ((assist === 'hold' || assist === 'match') && !thrusting && omega !== 0) {
+  if (assist === 'dock' && !thrusting && dock) return dockCommand(state, dock, dt, limit === 'throttle' ? 0 : omega);
+  if (assist === 'hold' && !thrusting && omega !== 0) {
     const radius = Math.hypot(state.r[0], state.r[1]);
     // on the axis there is no direction around it: the brake is a straight one in the hull frame
     if (!(radius > 1e-9)) return { frame: 'hull', a: brake(sub(state.v, omegaCross(omega, state.r))) };
@@ -277,10 +348,11 @@ function stepCylinder(state, dt, a, omega) {
   });
 }
 
-/** The state dt simulated seconds later with an assist. omega is the rotation rate of the hull in rad/s. */
-export function stepAssisted(state, dt, assist, omega = 0) {
+/** The state dt simulated seconds later with an assist. omega is the rotation rate of the hull in rad/s, dock
+ *  the plan of the dock assist (without it, docking brakes like 'stop'), limit 'free' or 'throttle'. */
+export function stepAssisted(state, dt, assist, omega = 0, dock = null, limit = 'free', cable = null) {
   if (!assist) return step(state, dt);
-  const asked = command(state, assist, omega, dt);
+  const asked = command(state, assist, omega, dt, dock, limit, cable);
   if (asked.frame === 'hull') return stepRotating(state, dt, asked.a, omega);
   if (asked.frame === 'cylinder') return stepCylinder(state, dt, asked.a, omega);
   return Object.assign({}, state, {
@@ -290,17 +362,135 @@ export function stepAssisted(state, dt, assist, omega = 0) {
   });
 }
 
-/** What the thrusters deliver for pilot and assist together, in m/s2: the acceleration a crew feels. For an
- *  assist that is braking, it is quoted for a step of dt. */
-export function thrustAcceleration(state, assist = null, omega = 0, dt = ASSIST_FRAME_SECONDS) {
-  const asked = command(state, assist, omega, dt);
-  if (asked.frame === 'hull') return length(inertialAcceleration(state, asked.a, omega));
-  if (asked.frame !== 'cylinder') return length(asked.a);
+// the acceleration in I that a command gives the ship, x, y, z
+function thrustVectorOf(state, asked, omega) {
+  if (asked.frame === 'hull') return inertialAcceleration(state, asked.a, omega);
+  if (asked.frame !== 'cylinder') return asked.a.slice();
   // the motion of stepCylinder, differentiated twice: centripetal and Coriolis part added to what is asked for
   const radius = Math.hypot(state.r[0], state.r[1]);
   const [outward, around] = againstHull(state, omega);
   const turning = omega + around / radius;   // the rate at which the ship goes around the axis, in I
-  return Math.hypot(asked.a[0] - radius * turning * turning, asked.a[1] + outward * around / radius + 2 * omega * outward, asked.a[2]);
+  const radial = asked.a[0] - radius * turning * turning, tangential = asked.a[1] + outward * around / radius + 2 * omega * outward;
+  const c = state.r[0] / radius, s = state.r[1] / radius;
+  return [c * radial - s * tangential, s * radial + c * tangential, asked.a[2]];
+}
+
+/** What the thrusters deliver for pilot and assist together, as a vector in the inertial frame, in m/s2: the
+ *  acceleration a crew feels (without the cable). For an assist that is braking, it is quoted for a step of dt. */
+export function thrustVector(state, assist = null, omega = 0, dt = ASSIST_FRAME_SECONDS, dock = null, limit = 'free', cable = null) {
+  return thrustParts(state, assist, omega, dt, dock, limit, cable).thrust;
+}
+
+// what the thrusters give, and how much of the pull towards the axis the cable takes (pull, m/s2)
+function thrustParts(state, assist, omega, dt, dock, limit, cable) {
+  const asked = command(state, assist, omega, dt, dock, limit, cable);
+  const pull = asked.pull || 0;
+  return { thrust: sub(thrustVectorOf(state, asked, omega), inwardOf(state, pull)), pull };
+}
+
+/** The thrust that riding along with the hull needs at the place of the ship, in m/s2, once it stands still
+ *  against the hull: the centripetal acceleration of the hull frame there, omega squared times the distance from
+ *  the axis. Zero where a cable is attached that is not longer than that distance: the cable holds the ship. */
+export function rideAlongNeeds(state, omega, cable = null) {
+  const radius = Math.hypot(state.r[0], state.r[1]);
+  if (cable && cable.length > 0 && cable.length <= radius * (1 + 1e-6)) return 0;
+  return omega * omega * radius;
+}
+
+/** The size of thrustVector, in m/s2. */
+export function thrustAcceleration(state, assist = null, omega = 0, dt = ASSIST_FRAME_SECONDS, dock = null, limit = 'free') {
+  return length(thrustVector(state, assist, omega, dt, dock, limit));
+}
+
+// ---- the cable to the axis ----
+// The cable runs from the ship to a ring that slides freely along the rotation axis, so it always stands at right
+// angles to the axis and only limits the distance from it. While slack it does nothing. A ship that reaches its
+// length is caught: the outward speed is taken away. While taut the ship goes around the axis at the length of the
+// cable, with what pilot and assist ask for along the axis and around it.
+
+/** The state after a step from `before`, of dt seconds, that without the cable would have ended at `after`.
+ *  The state carries cableTension, the acceleration the cable gives the ship towards the axis, in m/s2. */
+export function onCable(before, after, dt, cable) {
+  const L = cable.length;
+  const radiusAfter = Math.hypot(after.r[0], after.r[1]);
+  if (!(L > 0) || radiusAfter <= L * (1 + 1e-12)) return Object.assign({}, after, { cableTension: 0 });
+  const radius = Math.hypot(before.r[0], before.r[1]);
+  if (radius < L * (1 - 1e-9) || !(dt > 0)) {
+    // the cable becomes taut during the step: the ship is caught at its length
+    const c = after.r[0] / radiusAfter, sn = after.r[1] / radiusAfter;
+    const outward = c * after.v[0] + sn * after.v[1];
+    const v = outward > 0 ? [after.v[0] - outward * c, after.v[1] - outward * sn, after.v[2]] : after.v.slice();
+    const around = -sn * v[0] + c * v[1];
+    return Object.assign({}, after, { r: [L * c, L * sn, after.r[2]], v, cableTension: around * around / L });
+  }
+  // taut: around the axis at the length of the cable. The acceleration of the free step is kept along the axis
+  // and around it, the outward part is taken up by the cable.
+  const c = before.r[0] / radius, sn = before.r[1] / radius;
+  const a = scale(sub(after.v, before.v), 1 / dt);
+  const outwardA = c * a[0] + sn * a[1], aroundA = -sn * a[0] + c * a[1];
+  const around = -sn * before.v[0] + c * before.v[1], around2 = around + aroundA * dt;
+  const angle = Math.atan2(sn, c) + 0.5 * (around + around2) * dt / L;
+  const c2 = Math.cos(angle), s2 = Math.sin(angle);
+  return Object.assign({}, after, {
+    r: [L * c2, L * s2, before.r[2] + before.v[2] * dt + 0.5 * a[2] * dt * dt],
+    v: [-s2 * around2, c2 * around2, before.v[2] + a[2] * dt],
+    cableTension: Math.max(0, around * around / L + outwardA),
+  });
+}
+
+// ---- docking ----
+
+/** The docking point and the way to it. hub: {top, bottom}, the height at which the hull meets the axis on the
+ *  side towards the Sun and on the other, or null where it does not. margin: how far before the hull the ship
+ *  stops (the contact margin, so that it holds on). Returns {top, bottom, level, tolerance}: the docking heights
+ *  on both sides (null: the centre, as there is no hull on the axis), the height above the habitat at which the
+ *  ship goes to the axis, and how near counts as arrived. */
+export function dockPlan(scene, hub = {}, margin = 0) {
+  const size = sceneSize(scene);
+  const top = hub && typeof hub.top === 'number' ? hub.top + margin / 2 : null;
+  const bottom = hub && typeof hub.bottom === 'number' ? hub.bottom - margin / 2 : null;
+  const highest = Math.max(size.hullHalfHeight, Math.abs(top || 0), Math.abs(bottom || 0));
+  return { top, bottom, level: highest + HUB_MARGIN * size.rotationalRadius, tolerance: DOCK_TOLERANCE * size.rotationalRadius + margin };
+}
+
+/** Where the dock assist flies the ship at r: {point, phase, side, target}. target is the docking point on the side
+ *  of the ship (+z towards the Sun, -z the other), or the centre. phase 'rise': a ship below the level of the
+ *  approach and away from the axis goes up or down to it first; 'over': at that level to the axis; 'down': along
+ *  the axis to the docking point. */
+export function dockWaypoint(r, dock) {
+  const side = r[2] >= 0 ? 1 : -1;
+  const height = side > 0 ? dock.top : dock.bottom;
+  const target = [0, 0, height === null || height === undefined ? 0 : height];
+  const radius = Math.hypot(r[0], r[1]);
+  if (radius <= dock.tolerance) return { point: target, phase: 'down', side, target };
+  if (side * r[2] < dock.level - dock.tolerance) return { point: [r[0], r[1], side * dock.level], phase: 'rise', side, target };
+  return { point: [0, 0, side * dock.level], phase: 'over', side, target };
+}
+
+// The acceleration that brings the ship to the waypoint and stops it there: far away it closes in at the speed
+// from which half the throttle can stop it, near it the speed is the distance over DOCK_TIME. With omega the
+// velocity is the one against the hull, written as [radial, tangential, axial] like the brake of 'hold': the speed
+// around the axis is taken away without carrying the ship outward. On the axis the steering is straight in the
+// hull frame. Without omega it steers in the inertial frame. The waypoints stand still in both frames: on the
+// axis, or straight above or below the ship.
+function dockCommand(state, dock, dt, omega) {
+  const inHull = omega !== 0;
+  const radius = Math.hypot(state.r[0], state.r[1]);
+  const cylinder = inHull && radius > 1e-9;
+  let way = sub(dockWaypoint(state.r, dock).point, state.r);
+  let velocity = state.v;
+  if (cylinder) {
+    const c = state.r[0] / radius, s = state.r[1] / radius;
+    way = [c * way[0] + s * way[1], c * way[1] - s * way[0], way[2]];
+    velocity = againstHull(state, omega);
+  } else if (inHull) {
+    velocity = sub(state.v, omegaCross(omega, state.r));
+  }
+  const distance = length(way);
+  const wanted = distance > 0 ? scale(way, Math.min(Math.sqrt(state.throttle * distance), distance / DOCK_TIME) / distance) : [0, 0, 0];
+  const change = sub(wanted, velocity);
+  const needed = dt > 0 ? length(change) / dt : 0;
+  return { frame: cylinder ? 'cylinder' : inHull ? 'hull' : 'inertial', a: needed > 0 ? scale(change, Math.min(state.throttle, needed) / length(change)) : [0, 0, 0] };
 }
 
 /** The state one picture later, `frameSeconds` of real time after the last one.
@@ -308,15 +498,20 @@ export function thrustAcceleration(state, assist = null, omega = 0, dt = ASSIST_
  *  options.scene          the scene, for the automatic drop of the warp. Without it the warp stays.
  *  options.assist         an assist that is switched on
  *  options.rotationRate   of the hull in rad/s, for the assist. Without it that of the scene.
- *  While the pilot turns or thrusts, or an assist is on, a picture counts as 1/60 s at most, and the simulated
+ *  options.dock           the plan of the dock assist
+ *  options.limit          'free' or 'throttle', for 'hold' and 'dock'
+ *  options.cable          {length} of a cable to the axis, or none
+ *  While the pilot turns or thrusts, an assist is on or the cable is attached, a picture counts as 1/60 s at most, and the simulated
  *  time is taken in steps of at most 0.1 s, with the warp checked after each. While coasting the whole time is
  *  one step, cut exactly where the warp has to drop. After a drop the rest of the picture runs at warp 1. */
 export function advance(state, frameSeconds, options = {}) {
   const scene = options.scene;
   const assist = options.assist || null;
   const omega = options.rotationRate !== undefined ? options.rotationRate : scene ? sceneSize(scene).rotationRate : 0;
-  const move = (from, dt) => (assist ? stepAssisted(from, dt, assist, omega) : step(from, dt));
-  const active = isThrusting(state) || !!assist;
+  const cable = options.cable && options.cable.length > 0 ? options.cable : null;
+  const free = (from, dt) => (assist ? stepAssisted(from, dt, assist, omega, options.dock || null, options.limit || 'free', cable) : step(from, dt));
+  const move = cable ? (from, dt) => onCable(from, free(from, dt), dt, cable) : free;
+  const active = isThrusting(state) || !!state.setThrust || !!assist || !!cable;
   let real = Math.max(0, frameSeconds);
   if (active || options.turning) real = Math.min(real, ACTIVE_FRAME_CAP);
   let s = state;
@@ -413,6 +608,70 @@ export function fromCylindrical(position, velocity) {
   };
 }
 
+/** {position, velocity} of a state in the coordinates of the panels. coords 'cartesian': x, y, z and vx, vy, vz;
+ *  'cylindrical': [radius, angle in degrees between -180 and 180, height] and [radial, tangential, axial].
+ *  corotating: in the frame that turns with the hull, which turns at omega and has turned by hullAngle (the angle
+ *  is counted from the hull, the velocity is the one against the hull); else in the inertial frame. */
+export function describeIn(state, coords, corotating, omega, hullAngle) {
+  let r = state.r, v = state.v;
+  if (corotating) {
+    v = rotateZ(sub(v, omegaCross(omega, r)), -hullAngle);
+    r = rotateZ(r, -hullAngle);
+  }
+  if (coords !== 'cylindrical') return { position: r.slice(), velocity: v.slice() };
+  const out = toCylindrical({ r, v });
+  out.position[1] = wrapDegrees(out.position[1]);
+  return out;
+}
+
+/** {r, v} in the inertial frame from what describeIn writes. */
+export function motionFrom(coords, corotating, position, velocity, omega, hullAngle) {
+  let { r, v } = coords === 'cylindrical' ? fromCylindrical(position, velocity) : { r: position.slice(), v: velocity.slice() };
+  if (corotating) {
+    r = rotateZ(r, hullAngle);
+    v = add(rotateZ(v, hullAngle), omegaCross(omega, r));
+  }
+  return { r, v };
+}
+
+/** A vector of the inertial frame (a direction or an acceleration) in the axes of the panels at the place r:
+ *  'cylindrical' [radial, tangential, axial] (on the axis radial is along x of the frame), 'cartesian' x, y, z,
+ *  turned with the hull if corotating. Only the axes change: no frame velocity is taken away. */
+export function vectorIn(vector, r, coords, corotating, hullAngle = 0) {
+  if (coords === 'cylindrical') {
+    const radius = Math.hypot(r[0], r[1]);
+    const c = radius > 0 ? r[0] / radius : corotating ? Math.cos(hullAngle) : 1, s = radius > 0 ? r[1] / radius : corotating ? Math.sin(hullAngle) : 0;
+    return [c * vector[0] + s * vector[1], c * vector[1] - s * vector[0], vector[2]];
+  }
+  return corotating ? rotateZ(vector, -hullAngle) : vector.slice();
+}
+
+// the frames of the starts: 'inertial' Cartesian, 'rotating' cylindrical in the hull frame
+const startCoords = frame => (frame === 'rotating' ? ['cylindrical', true] : ['cartesian', false]);
+
+/** {position, velocity} of a state as a start writes it, for frame 'inertial' or 'rotating'. */
+export function describeState(state, frame, omega, hullAngle) {
+  return describeIn(state, ...startCoords(frame), omega, hullAngle);
+}
+
+/** {r, v} in the inertial frame from what describeState writes. */
+export function motionFromFrame(frame, position, velocity, omega, hullAngle) {
+  return motionFrom(...startCoords(frame), position, velocity, omega, hullAngle);
+}
+
+/** A direction of the inertial frame in the axes of a start frame at the place r. */
+export function directionIn(direction, r, frame) {
+  return frame === 'rotating' ? vectorIn(direction, r, 'cylindrical', false) : direction.slice();
+}
+
+/** The angle between two directions, in degrees. */
+export function angleBetween(a, b) {
+  if (!(length(a) > 0) || !(length(b) > 0)) return 0;
+  return Math.atan2(length(cross(a, b)), dot(a, b)) * 180 / Math.PI;
+}
+
+const wrapDegrees = degrees => { const turns = degrees / 360; return (turns - Math.round(turns)) * 360; };
+
 // ---- readouts (7.6) ----
 
 /** Distance and time of the closest approach to the centre, if the ship coasts from here. A ship that flies
@@ -452,6 +711,11 @@ export function habitatData(scene) {
  *  options.assist      an assist that is switched on
  *  options.surface     the nearest surface {distance, ...}, if the viewer found one
  *  options.contact     the ship holds on to that surface
+ *  options.dock        the plan of the dock assist
+ *  options.limit       'free' or 'throttle', for 'hold' and 'dock'
+ *  options.cable       {length} of the cable to the axis, if it is attached
+ *  thrustVector is what the thrusters give, felt the felt acceleration with the pull of the cable, both in the
+ *  inertial frame; beyondThrottle how much the thrust exceeds the throttle (the free part of 'hold' and 'dock').
  *  closestApproach is null while the thrusters work, because the ship then does not coast. position is given in
  *  cylindrical coordinates: radius from the axis, height towards the Sun, and the angle in degrees between -180
  *  and 180, in the hull frame (angle) and in the frame that does not rotate (angleInertial). */
@@ -461,12 +725,18 @@ export function readouts(state, scene, options = {}) {
   const range = length(state.r);
   const thrusting = isThrusting(state);
   const assist = options.assist || null;
-  const delivered = options.contact ? 0 : thrustAcceleration(state, assist, omega);
+  const limit = options.limit || 'free';
+  const parts = options.contact ? { thrust: [0, 0, 0], pull: 0 }
+    : thrustParts(state, assist, omega, ASSIST_FRAME_SECONDS, options.dock || null, limit, options.cable && options.cable.length > 0 ? options.cable : null);
+  const thrust = parts.thrust;
+  const delivered = length(thrust);
   const hullAngle = options.hullAngle !== undefined ? options.hullAngle : omega * state.t;
   const radius = Math.hypot(state.r[0], state.r[1]);
   const angleInertial = radius > 0 ? Math.atan2(state.r[1], state.r[0]) : 0;
   const wrap = angle => { const turns = angle / (2 * Math.PI); return (turns - Math.round(turns)) * 360; };
   const coasting = delivered === 0 && !options.contact;
+  const tension = options.cable && !options.contact ? (state.cableTension || 0) + parts.pull : 0;
+  const cableVector = radius > 0 ? [-tension * state.r[0] / radius, -tension * state.r[1] / radius, 0] : [0, 0, 0];
   return {
     time: state.t,
     warp: state.warp,
@@ -481,8 +751,12 @@ export function readouts(state, scene, options = {}) {
     throttleG: state.throttle / STANDARD_GRAVITY,
     thrusting,
     thrust: state.thrust.slice(),
+    setThrust: !thrusting && !assist && !!state.setThrust,
     assist,
     acceleration: delivered,
+    thrustVector: thrust,
+    beyondThrottle: Math.max(0, delivered - state.throttle * (1 + 1e-9)),
+    limit,
     accelerationG: delivered / STANDARD_GRAVITY,
     beyondComfort: state.throttle > COMFORT_LIMIT_G * STANDARD_GRAVITY,
     accelerationBeyondComfort: delivered > COMFORT_LIMIT_G * STANDARD_GRAVITY,
@@ -492,6 +766,10 @@ export function readouts(state, scene, options = {}) {
     contact: !!options.contact,
     hullAngle,
     habitat: habitatData(scene),
+    cable: options.cable ? { length: options.cable.length, tension,
+                             taut: !options.contact && radius >= options.cable.length * (1 - 1e-9) } : null,
+    felt: add(thrust, cableVector),
+    dock: assist === 'dock' && options.dock ? dockStatus(state, options.dock, limit === 'throttle' ? 0 : omega) : null,
   };
 }
 
@@ -625,37 +903,15 @@ export function land(state, from, hit, omega, margin) {
   return Object.assign({}, state, { r, v: surfaceVelocity(r, hit.corotating, omega) });
 }
 
-// ---- guided approach (milestone 7) ----
+// ---- docking status ----
 
-/** The three steps of the guided approach: stop near the habitat, go to the rim, ride along with it. Each step
- *  has targets {label, key, min, max, unit}: the readout `key` has to lie between min and max. unit is 'length'
- *  or 'speed'. hint says what helps. */
-export function guideSteps(scene) {
-  const size = sceneSize(scene);
-  const R = size.rotationalRadius;
-  const slow = GUIDE_SPEED * size.approachSpeed;
-  const rim = { label: 'Radius from the axis', key: 'radius', min: GUIDE_RIM[0] * R, max: GUIDE_RIM[1] * R, unit: 'length' };
-  const level = { label: 'Height', key: 'height', min: -size.hullHalfHeight, max: size.hullHalfHeight, unit: 'length' };
-  return [
-    { id: 'stop', title: 'Stop near the habitat',
-      hint: 'Thrust against the heading marker, or switch on Brake (X).',
-      targets: [{ label: 'Range', key: 'range', min: 0, max: GUIDE_RANGE * size.boundingRadius, unit: 'length' },
-                { label: 'Speed', key: 'speed', min: 0, max: slow, unit: 'speed' }] },
-    { id: 'rim', title: 'Go to the rim',
-      hint: 'Fly beside the hull, level with it, and stop there.',
-      targets: [rim, level, { label: 'Speed', key: 'speed', min: 0, max: slow, unit: 'speed' }] },
-    { id: 'match', title: 'Ride along with the rim',
-      hint: 'Thrust along the rotation until the speed in the hull frame is zero, or switch on Match (C).',
-      targets: [rim, level, { label: 'Speed, hull frame', key: 'speedRotating', min: 0, max: GUIDE_SPEED * size.rotationRate * R, unit: 'speed' }] },
-  ];
-}
+const DOCK_ARRIVED_SPEED = 0.1;   // per second, of the tolerance: a ship slower than this has arrived
 
-/** For a step of the guide and the readouts: {targets: [{label, value, min, max, unit, met}], met}. */
-export function guideCheck(step, out) {
-  const values = { range: out.range, speed: out.speed, speedRotating: out.speedRotating, radius: out.position.radius, height: out.position.height };
-  const targets = step.targets.map(target => {
-    const value = values[target.key];
-    return Object.assign({}, target, { value, met: value >= target.min && value <= target.max });
-  });
-  return { targets, met: targets.every(target => target.met) };
+// the distance to the docking point, and whether the ship is there and at rest: against the hull while the
+// assist steers in the hull frame (omega given)
+function dockStatus(state, dock, omega = 0) {
+  const velocity = omega ? sub(state.v, omegaCross(omega, state.r)) : state.v;
+  const waypoint = dockWaypoint(state.r, dock);
+  const distance = length(sub(waypoint.target, state.r));
+  return { phase: waypoint.phase, distance, docked: distance <= dock.tolerance && length(velocity) <= DOCK_ARRIVED_SPEED * dock.tolerance };
 }

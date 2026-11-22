@@ -475,42 +475,39 @@ test('riding the rim holds its place with the hold assist, and flies off without
   assert.equal(fc.advance(near, FRAME, { scene: SCENE, assist: 'hold' }).warp, 1);
 });
 
-test('the match assist spins the ship up where it is', () => {
+test('the hold assist spins the ship up where it is', () => {
   const omega = SCENE.rotationRate;
   // at rest in the frame that does not rotate, 400 m from the axis: 56 m/s against the hull
   const start = fc.createState({ r: [400, 0, 30], q: fc.lookAt([400, 0, 30], [0, 0, 30]), throttle: 4 });
   const against = omega * 400;
   let s = start, frames = 0, most = 0;
   while (fc.readouts(s, SCENE).speedRotating > 1e-9 && frames < 1e5) {
-    most = Math.max(most, fc.thrustAcceleration(s, 'match', omega));
-    s = fc.advance(s, FRAME, { scene: SCENE, assist: 'match' });
+    most = Math.max(most, fc.thrustAcceleration(s, 'hold', omega));
+    s = fc.advance(s, FRAME, { scene: SCENE, assist: 'hold' });
     frames++;
     close(Math.hypot(s.r[0], s.r[1]), 400, 1e-12, 'the distance from the axis stays');
   }
   close(frames * FRAME, against / 4, 2e-3);
   close(s.r[2], 30, 1e-12);
   // the thrust is the throttle around the axis and, growing with the speed, the centripetal part towards it
-  close(fc.thrustAcceleration(start, 'match', omega), 4, 1e-9);
+  close(fc.thrustAcceleration(start, 'hold', omega), 4, 1e-9);
   assert.ok(most <= Math.hypot(4, omega * omega * 400) * (1 + 1e-9) && most > omega * omega * 400);
-  close(fc.thrustAcceleration(s, 'match', omega), omega * omega * 400, 1e-9);
+  close(fc.thrustAcceleration(s, 'hold', omega), omega * omega * 400, 1e-9);
   // the ship turned with its way around the axis: it still looks at it
   closeVector(fc.rotate(s.q, [0, 0, -1]), [-s.r[0] / 400, -s.r[1] / 400, 0], 1e-9);
   // then it stays where it is against the hull
   const place = x => fc.toCylindrical(fc.toRotating(x, omega, x.t));
   const there = place(s);
   let later = s;
-  for (let i = 0; i < 6000; i++) later = fc.advance(later, FRAME, { scene: SCENE, assist: 'match' });
+  for (let i = 0; i < 6000; i++) later = fc.advance(later, FRAME, { scene: SCENE, assist: 'hold' });
   closeVector(place(later).position.map((x, i) => (i === 1 ? ((x - there.position[1] + 540) % 360) - 180 : x - there.position[i])), [0, 0, 0], 1e-7);
   // a ship that also moves outward and upward is stopped in these directions too
   let moving = fc.createState({ r: [0, -300, 0], v: [20, -6, 9], throttle: 4 });
-  for (let i = 0; i < 3000; i++) moving = fc.advance(moving, FRAME, { scene: SCENE, assist: 'match' });
+  for (let i = 0; i < 3000; i++) moving = fc.advance(moving, FRAME, { scene: SCENE, assist: 'hold' });
   close(fc.readouts(moving, SCENE).speedRotating, 0, 1e-9);
-  // while the pilot thrusts, the assist waits: the flight is the free one
-  const manual = Object.assign({}, later, { thrust: [0, 0, -1] });
-  closeVector(fc.advance(manual, FRAME, { scene: SCENE, assist: 'match' }).r, fc.advance(manual, FRAME, { scene: SCENE }).r, 1e-12);
   // on the axis there is nothing to go around: the ship is stopped
   let axis = fc.createState({ r: [0, 0, 50], v: [0, 0, -7], throttle: 4 });
-  for (let i = 0; i < 300; i++) axis = fc.advance(axis, FRAME, { scene: SCENE, assist: 'match' });
+  for (let i = 0; i < 300; i++) axis = fc.advance(axis, FRAME, { scene: SCENE, assist: 'hold' });
   assert.deepEqual(axis.v, [0, 0, 0]);
   close(axis.r[2], 50 - 49 / 8, 1e-9);
 });
@@ -624,33 +621,225 @@ test('position in cylindrical coordinates and spin gravity', () => {
   assert.equal(out.surface, null);
 });
 
-// ---- guided approach ----
+// ---- the panels: frames at any hull angle ----
 
-test('the guide leads from the approach to riding the rim', () => {
-  const omega = SCENE.rotationRate, R = SCENE.rotationalRadius, D = SCENE.boundingRadius;
-  const steps = fc.guideSteps(SCENE);
-  assert.deepEqual(steps.map(s => s.id), ['stop', 'rim', 'match']);
-  const check = (i, state, options) => fc.guideCheck(steps[i], fc.readouts(state, SCENE, options));
-  // the default approach has not stopped, and it is too far out
-  const approach = check(0, fc.initialState(null, SCENE));
-  assert.equal(approach.met, false);
-  assert.deepEqual(approach.targets.map(t => t.met), [false, false]);
-  // at rest two bounding radii out: the first step is done, the second is not
-  const stopped = fc.createState({ r: [0, 0, 2 * D] });
-  assert.equal(check(0, stopped).met, true);
-  assert.deepEqual(check(1, stopped).targets.map(t => t.met), [false, false, true]);
-  // at rest beside the rim: the second step is done, but the hull runs past
-  const beside = fc.createState({ r: [1.2 * R, 0, 0] });
-  assert.equal(check(1, beside).met, true);
-  assert.equal(check(2, beside).met, false);
-  // riding the rim: the third is done, and the second no longer, because the ship now moves
-  const riding = fc.initialState(fc.namedStarts(SCENE).find(x => x.id === 'rim'), SCENE);
-  assert.equal(check(2, riding).met, true);
-  assert.equal(check(1, riding).met, false);
-  // the targets carry their limits and the value, for the display
-  const target = check(2, riding).targets[2];
-  assert.equal(target.label, 'Speed, hull frame');
-  close(target.max, 0.02 * omega * R);
-  close(target.value, 0, 1e-9);
-  assert.equal(target.unit, 'speed');
+test('the state is written in either frame and read back', () => {
+  const omega = SCENE.rotationRate;
+  const s = fc.createState({ r: [120, -340, 25], v: [3, 40, -2] });
+  for (const hullAngle of [0, 1.3, -2.9]) {
+    const cyl = fc.describeState(s, 'rotating', omega, hullAngle);
+    assert.ok(cyl.position[1] >= -180 && cyl.position[1] <= 180);
+    const back = fc.motionFromFrame('rotating', cyl.position, cyl.velocity, omega, hullAngle);
+    closeVector(back.r, s.r, 1e-12);
+    closeVector(back.v, s.v, 1e-12);
+  }
+  // a ship that rides along: zero against the hull, its angle counted from the turned hull
+  const riding = fc.createState({ r: [0, 600, 0], v: [-omega * 600, 0, 0] });
+  const out = fc.describeState(riding, 'rotating', omega, Math.PI / 2);
+  closeVector(out.position, [600, 0, 0], 1e-12);
+  closeVector(out.velocity, [0, 0, 0], 1e-12);
+  // at hull angle zero it is the writing of the starts
+  const start = fc.describeMotion(s, 'rotating', SCENE);
+  closeVector(fc.describeState(s, 'rotating', omega, 0).velocity, start.velocity, 1e-12);
+  assert.deepEqual(fc.describeState(s, 'inertial', omega, 1).position, s.r);
+  // directions: radial, tangential, axial at the place of the ship
+  closeVector(fc.directionIn([0, 1, 0], [0, 5, 0], 'rotating'), [1, 0, 0], 1e-12);
+  closeVector(fc.directionIn([-1, 0, 0], [0, 5, 0], 'rotating'), [0, 1, 0], 1e-12);
+  close(fc.angleBetween([1, 0, 0], [0, 0, -1]), 90, 1e-12);
+  close(fc.angleBetween([1, 0, 0], [-1, 1e-9, 0]), 180, 1e-6);
+});
+
+// ---- cable ----
+
+test('the cable holds the ship within its length of the axis', () => {
+  const cable = { length: 300 };
+  // coasting outward from 200 m: caught at 300 m, the outward speed is gone, the speed around stays
+  let s = fc.createState({ r: [200, 0, 10], v: [5, 2, 1] });
+  for (let i = 0; i < 6000; i++) s = fc.advance(s, FRAME, { scene: SCENE, cable });
+  close(Math.hypot(s.r[0], s.r[1]), 300, 1e-12);
+  // the catch keeps the angular momentum about the axis (to the step in which it happens), then the taut cable does no work
+  const around = 200 * 2 / 300;
+  close(Math.hypot(s.v[0], s.v[1]), around, 1e-3);
+  close(s.v[2], 1, 1e-12);
+  close(s.cableTension, (s.v[0] ** 2 + s.v[1] ** 2) / 300, 1e-9);
+  const caught = norm(s.v);
+  for (let i = 0; i < 6000; i++) s = fc.advance(s, FRAME, { scene: SCENE, cable });
+  close(norm(s.v), caught, 1e-12);
+  close(s.r[2], 10 + 200, 1e-9, 'along the axis the ring slides');
+  // a slack cable does nothing
+  const free = fc.createState({ r: [100, 0, 0], v: [0, 3, 0] });
+  closeVector(fc.advance(free, FRAME, { scene: SCENE, cable }).r, fc.advance(free, FRAME, { scene: SCENE }).r, 1e-12);
+  assert.equal(fc.advance(free, FRAME, { scene: SCENE, cable }).cableTension, 0);
+  // on a circle at its length: one turn takes 2 pi L / v, with the tension v2/L
+  let circle = fc.createState({ r: [300, 0, 0], v: [0, 6, 0] });
+  const turn = 2 * Math.PI * 300 / 6;
+  const frames = Math.round(turn / FRAME);
+  for (let i = 0; i < frames; i++) circle = fc.advance(circle, FRAME, { scene: SCENE, cable });
+  closeVector(circle.r, fc.createState({ r: [300 * Math.cos(6 * frames * FRAME / 300), 300 * Math.sin(6 * frames * FRAME / 300), 0] }).r, 1e-9);
+  close(circle.cableTension, 36 / 300, 1e-9);
+  // thrust outward pulls on the cable, thrust inward lets it go slack
+  const pulling = fc.createState({ r: [300, 0, 0], q: fc.lookAt([300, 0, 0], [400, 0, 0]), thrust: [0, 0, -1], throttle: 2 });
+  const pulled = fc.advance(pulling, FRAME, { scene: SCENE, cable });
+  close(pulled.cableTension, 2, 1e-9);
+  closeVector(pulled.r, [300, 0, 0], 1e-12);
+  const inward = Object.assign({}, pulling, { q: fc.lookAt([300, 0, 0], [0, 0, 0]) });
+  assert.ok(Math.hypot(...fc.advance(inward, FRAME, { scene: SCENE, cable }).r) < 300);
+  const out = fc.readouts(pulled, SCENE, { cable });
+  assert.equal(out.cable.taut, true);
+  close(out.cable.tension, 2, 1e-9);
+  assert.equal(fc.readouts(pulled, SCENE).cable, null);
+});
+
+// ---- docking ----
+
+test('the dock assist flies over the hull to the docking point on the axis', () => {
+  const plan = fc.dockPlan(SCENE, { top: 80, bottom: -80 }, 0.5);
+  close(plan.top, 80.25);
+  close(plan.bottom, -80.25);
+  close(plan.level, 80.25 + 0.1 * 500);
+  // beside the rim, in the rotation plane: first up, then over to the axis, then down
+  assert.equal(fc.dockWaypoint([600, 0, 0], plan).phase, 'rise');
+  assert.equal(fc.dockWaypoint([600, 0, 200], plan).phase, 'over');
+  assert.equal(fc.dockWaypoint([0, 0, 200], plan).phase, 'down');
+  closeVector(fc.dockWaypoint([0, 0, -200], plan).target, [0, 0, -80.25]);
+  let s = fc.createState({ r: [600, 0, 0], v: [0, 20, 0], throttle: 4 });
+  let lowest = Infinity, frames = 0;
+  while (!fc.readouts(s, SCENE, { assist: 'dock', dock: plan }).dock.docked && frames < 60 * 600) {
+    s = fc.advance(s, FRAME, { scene: SCENE, assist: 'dock', dock: plan });
+    // never inside the hull: where the ship is within the rim radius, it is above the hull
+    if (Math.hypot(s.r[0], s.r[1]) < 560) lowest = Math.min(lowest, s.r[2]);
+    frames++;
+    // the throttle, and within reach of the habitat on top the centripetal and Coriolis part of the hull frame
+    const w = SCENE.rotationRate, u = norm(sub(s.v, [-w * s.r[1], w * s.r[0], 0])), rr = Math.hypot(s.r[0], s.r[1]);
+    if (rr > 1) assert.ok(fc.thrustAcceleration(s, 'dock', w, FRAME, plan) <= 4 + (w * rr + u) ** 2 / rr + 2 * u * (w + u / rr) + 1e-9);
+  }
+  assert.ok(frames < 60 * 600, 'docked within ten minutes');
+  assert.ok(lowest > 80, 'lowest ' + lowest);
+  assert.ok(norm(sub(s.r, [0, 0, 80.25])) <= plan.tolerance);
+  // a ship that rides along beside the rim stays with the hull when it switches to docking: it does not fly off
+  const w = SCENE.rotationRate;
+  let riding = fc.createState({ r: [600, 0, 0], v: [0, w * 600, 0], throttle: 4 });
+  let widest = 0, steps = 0;
+  while (!fc.readouts(riding, SCENE, { assist: 'dock', dock: plan }).dock.docked && steps < 60 * 600) {
+    riding = fc.advance(riding, FRAME, { scene: SCENE, assist: 'dock', dock: plan });
+    widest = Math.max(widest, Math.hypot(riding.r[0], riding.r[1]));
+    steps++;
+  }
+  assert.ok(widest < 600 + 1e-6, 'widest ' + widest);
+  assert.ok(steps < 60 * 600, 'docked within ten minutes');
+  // docked: at rest against the hub, which turns
+  closeVector(riding.r, [0, 0, 80.25], plan.tolerance);
+  // a habitat without hull on the axis: the docking point is the centre
+  const ring = fc.dockPlan(SCENE, {}, 0.5);
+  closeVector(fc.dockWaypoint([0, 0, 900], ring).target, [0, 0, 0]);
+  let t = fc.createState({ r: [0, 0, 900], throttle: 4 });
+  for (let i = 0; i < 60 * 300; i++) t = fc.advance(t, FRAME, { scene: SCENE, assist: 'dock', dock: ring });
+  assert.ok(norm(t.r) < ring.tolerance && norm(t.v) < 0.01, 'at the centre: ' + t.r);
+  // the pilot's own thrust comes first
+  const manual = fc.createState({ r: [0, 0, 900], q: fc.lookAt([0, 0, 900], [0, 0, 0]), thrust: [1, 0, 0], throttle: 4 });
+  closeVector(fc.advance(manual, FRAME, { scene: SCENE, assist: 'dock', dock: ring }).r, fc.advance(manual, FRAME, { scene: SCENE }).r, 1e-12);
+});
+
+// ---- frames of the panels, the limit of the assists ----
+
+test('the panels write the state in any of four frames and read it back', () => {
+  const omega = SCENE.rotationRate;
+  const s = fc.createState({ r: [120, -340, 25], v: [3, 40, -2] });
+  for (const coords of ['cartesian', 'cylindrical']) {
+    for (const corotating of [false, true]) {
+      const out = fc.describeIn(s, coords, corotating, omega, 0.7);
+      const back = fc.motionFrom(coords, corotating, out.position, out.velocity, omega, 0.7);
+      closeVector(back.r, s.r, 1e-12);
+      closeVector(back.v, s.v, 1e-12);
+    }
+  }
+  // a ship that rides along stands still in the co-rotating frame, in both coordinates
+  const riding = fc.createState({ r: [0, 600, 0], v: [-omega * 600, 0, 0] });
+  closeVector(fc.describeIn(riding, 'cartesian', true, omega, Math.PI / 2).position, [600, 0, 0], 1e-12);
+  closeVector(fc.describeIn(riding, 'cartesian', true, omega, 1).velocity, [0, 0, 0], 1e-12);
+  // in the inertial frame the cylinder gives the speed around the axis
+  closeVector(fc.describeIn(riding, 'cylindrical', false, omega, 1).velocity, [0, omega * 600, 0], 1e-12);
+  // vectors: only the axes turn
+  closeVector(fc.vectorIn([0, 1, 0], [0, 5, 0], 'cylindrical', true, 2), [1, 0, 0], 1e-12);
+  closeVector(fc.vectorIn([0, 1, 0], [0, 5, 0], 'cartesian', true, Math.PI / 2), [1, 0, 0], 1e-12);
+});
+
+test('within the throttle the assists never thrust more than the throttle', () => {
+  const w = SCENE.rotationRate;
+  // beside the rim the hull frame needs w2 r = 11.8 m/s2: with 4 the ship cannot ride along and drifts out
+  let s = fc.createState({ r: [600, 0, 0], v: [0, w * 600, 0], throttle: 4 });
+  for (let i = 0; i < 600; i++) {
+    assert.ok(fc.thrustAcceleration(s, 'hold', w, FRAME, null, 'throttle') <= 4 * (1 + 1e-9));
+    s = fc.advance(s, FRAME, { scene: SCENE, assist: 'hold', limit: 'throttle' });
+  }
+  assert.ok(Math.hypot(s.r[0], s.r[1]) > 601, 'drifts out');
+  // with enough throttle it rides along as without the limit
+  const strong = fc.createState({ r: [600, 0, 0], v: [0, w * 600, 0], throttle: 20 });
+  let a = strong, b = strong;
+  for (let i = 0; i < 600; i++) {
+    a = fc.advance(a, FRAME, { scene: SCENE, assist: 'hold', limit: 'throttle' });
+    b = fc.advance(b, FRAME, { scene: SCENE, assist: 'hold' });
+  }
+  closeVector(a.r, b.r, 1e-9);
+  // the readouts tell the free part: without the limit the thrust is 11.8 m/s2 for a throttle of 4
+  const out = fc.readouts(fc.createState({ r: [600, 0, 0], v: [0, w * 600, 0], throttle: 4 }), SCENE, { assist: 'hold' });
+  close(out.acceleration, w * w * 600, 1e-9);
+  close(out.beyondThrottle, w * w * 600 - 4, 1e-6);
+  closeVector(out.thrustVector, [-w * w * 600, 0, 0], 1e-9);
+  closeVector(out.felt, out.thrustVector, 0);
+  // docking within the throttle: in the inertial frame, never above the throttle, and it arrives
+  const plan = fc.dockPlan(SCENE, { top: 80, bottom: -80 }, 0.5);
+  let d = fc.createState({ r: [600, 0, 0], v: [0, w * 600, 0], throttle: 4 });
+  let steps = 0;
+  while (!fc.readouts(d, SCENE, { assist: 'dock', dock: plan, limit: 'throttle' }).dock.docked && steps < 60 * 900) {
+    assert.ok(fc.thrustAcceleration(d, 'dock', w, FRAME, plan, 'throttle') <= 4 * (1 + 1e-9));
+    d = fc.advance(d, FRAME, { scene: SCENE, assist: 'dock', dock: plan, limit: 'throttle' });
+    steps++;
+  }
+  assert.ok(steps < 60 * 900, 'docked within 15 minutes');
+  assert.ok(norm(sub(d.r, [0, 0, 80.25])) <= plan.tolerance);
+});
+
+test('a set thrust stays in the axes of the panels, the keys override it', () => {
+  const close = (a, b, tol = 1e-9) => a.forEach((x, i) => assert.ok(Math.abs(x - b[i]) <= tol, a + ' vs ' + b));
+  const w = 0.1;
+  // cylindrical: radial and tangential at the place of the ship
+  let s = fc.createState({ r: [0, 100, 0] });
+  s.setThrust = fc.setThrust('cylindrical', false, [2, 1, 0.5], w, 0, 0);
+  close(fc.acceleration(s), [-1, 2, 0.5]);
+  // Cartesian in the hull frame: turned with the hull since it was set
+  s = fc.createState({ r: [100, 0, 0], t: 10 });
+  s.setThrust = fc.setThrust('cartesian', true, [1, 0, 0], w, 0.3, 10);
+  close(fc.acceleration(s), [Math.cos(0.3), Math.sin(0.3), 0]);
+  close(fc.acceleration(Object.assign({}, s, { t: 15 })), [Math.cos(0.8), Math.sin(0.8), 0]);
+  // what the readouts show, and a flight with it
+  const out = fc.readouts(s, { rotationalRadius: 100 }, {});
+  assert.equal(out.setThrust, true);
+  close(out.thrustVector, fc.acceleration(s));
+  const inertial = fc.createState({ r: [0, 0, 0] });
+  inertial.setThrust = fc.setThrust('cartesian', false, [0, 0, 2], w, 0, 0);
+  const later = fc.advance(inertial, 1 / 60, {});
+  close(later.v, [0, 0, 2 / 60], 1e-12);
+  // the thrust keys override it
+  const keyed = Object.assign({}, inertial, { thrust: [0, 0, -1], throttle: 3 });
+  close(fc.acceleration(keyed), [0, 0, -3]);
+});
+
+test('a taut cable holds a ship that rides along, so the thrusters need not', () => {
+  const w = SCENE.rotationRate;
+  const cable = { length: 600 };
+  assert.equal(fc.rideAlongNeeds(fc.createState({ r: [600, 0, 0] }), w), w * w * 600);
+  assert.equal(fc.rideAlongNeeds(fc.createState({ r: [600, 0, 0] }), w, cable), 0);
+  assert.equal(fc.rideAlongNeeds(fc.createState({ r: [600, 0, 0] }), w, { length: 700 }), w * w * 600);
+  // standing still beside the rim, a throttle of 1 brakes it to the hull and the cable keeps it at 600 m
+  let s = fc.createState({ r: [600, 0, 0], v: [0, 0, 0], throttle: 1 });
+  for (let i = 0; i < 60 * 120; i++) {
+    assert.ok(fc.thrustAcceleration(s, 'hold', w, FRAME, null, 'throttle', cable) <= 1 + 1e-9);
+    s = fc.advance(s, FRAME, { scene: SCENE, assist: 'hold', limit: 'throttle', cable });
+  }
+  close(Math.hypot(s.r[0], s.r[1]), 600, 1e-6);
+  const out = fc.readouts(s, SCENE, { assist: 'hold', limit: 'throttle', cable });
+  assert.ok(out.acceleration < 1e-6, 'riding along, the thrusters rest: ' + out.acceleration);
+  close(out.cable.tension, w * w * 600, 1e-3);
+  close(Math.hypot(...out.felt), w * w * 600, 1e-3);
 });
