@@ -14,6 +14,8 @@
 //   hud.left                   the column of panels on the left
 //   hud.panels                 {place, motion, acceleration}: the three panels in it. flight.js puts its globes,
 //                              fields and controls into them, before their rows (hud.panels.place.rows).
+//   hud.onMarker               f(id): called when the centre ('centre') or a heading marker ('prograde',
+//                              'retrograde') in the picture is tapped or clicked
 //   rangeRateText(rate)        the range rate, with "closing" while the ship comes nearer
 // The functions that format numbers and place markers are pure, so they are tested with node (test/hud.test.js).
 // Texts are renewed ten times a second, so that digits can be read, the markers with every picture.
@@ -201,6 +203,13 @@ export function createHud(host) {
   nose.label.textContent = 'nose';
   const cross = node('div', 'hud-cross');
   host.append(cross, centre.el, prograde.el, retrograde.el, nose.el);
+  // a tap on the centre or a heading marker in the picture: hud.onMarker('centre' | 'prograde' | 'retrograde')
+  let onMarker = null;
+  for (const [m, id] of [[centre, 'centre'], [prograde, 'prograde'], [retrograde, 'retrograde']]) {
+    m.el.classList.add('tappable');
+    m.svg.addEventListener('click', () => { if (onMarker) onMarker(id); });
+    m.el.title += '. Tap to turn the nose to it.';
+  }
 
   // The label stands on the side towards the middle of the picture, so that it is not cut at the border.
   function place(m, p, showOffScreen, width, height) {
@@ -267,6 +276,8 @@ export function createHud(host) {
     setName(text) { habitatTitle.textContent = text || 'Habitat'; },
     left,
     panels: { place: placePanel, motion: motionPanel, acceleration: accelerationPanel },
+    get onMarker() { return onMarker; },
+    set onMarker(f) { onMarker = f; },
     refresh() { lastText = -Infinity; }
   };
 }

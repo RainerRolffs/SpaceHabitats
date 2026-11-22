@@ -22,6 +22,7 @@
 //                                           or null. groups: only parts of these groups count, else all visible ones.
 //     leave()                               everything as it was before enter
 //     active, fieldOfView                   whether a flight is shown, and its vertical field of view in degrees
+//                                           (it can be set; the next draw uses it)
 //   Distances and hits use three-mesh-bvh, which is loaded when the first flight starts. All points are in metres
 //   in the frame that does not rotate.
 // Units are metres, the z axis points to the Sun and is up on screen. The picture is drawn only when something
@@ -459,15 +460,17 @@ export function createViewer(home) {
     drawnSize = '';
   }
 
+  let flightFieldOfView = FLIGHT_FIELD_OF_VIEW;
   const flight = {
     get active() { return !!flying; },
-    fieldOfView: FLIGHT_FIELD_OF_VIEW,
+    get fieldOfView() { return flightFieldOfView; },
+    set fieldOfView(degrees) { if (degrees > 0 && degrees < 180) flightFieldOfView = degrees; },
     enter(flightHost, info) {
       if (flying) return;
       flying = { position: camera.position.clone(), quaternion: camera.quaternion.clone(), near: camera.near, far: camera.far, fov: camera.fov };
       controls.enabled = false;
       moveCanvas(flightHost);
-      camera.fov = FLIGHT_FIELD_OF_VIEW;
+      camera.fov = flightFieldOfView;
       camera.position.set(0, 0, 0);
       // the angle under which the radius of the Sun is seen. Its glow is five times as wide.
       const sunAngle = Math.asin(Math.min(1, SUN_RADIUS / ((info.solarDistance > 0 ? info.solarDistance : 1) * ASTRONOMICAL_UNIT)));
@@ -496,6 +499,7 @@ export function createViewer(home) {
       camera.quaternion.fromArray(view.q);
       camera.near = view.near;
       camera.far = view.far;
+      camera.fov = flightFieldOfView;
       camera.updateProjectionMatrix();
       sky.scale.setScalar(view.far / 2);
       cableLine.visible = !!view.cable;

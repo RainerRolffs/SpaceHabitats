@@ -341,17 +341,46 @@ html.flying { overflow: hidden; }   /* the page below does not scroll */
 .flight-notice[hidden] { display: none; }
 .flight-hint { position: absolute; bottom: 12px; left: 290px; right: 250px; color: var(--f-dim); text-align: center; text-shadow: 0 0 3px #000, 0 0 3px #000; pointer-events: none; }
 .flight-hint:empty { display: none; }
+/* while the mouse steers: how to get the pointer back, large at first, then small */
+.flight-lock { position: absolute; z-index: 6; top: 50%; left: 50%; transform: translate(-50%, -160%); display: grid; justify-items: center; gap: 6px; padding: 14px 26px; background: rgba(8, 12, 19, .88); border: 2px solid var(--f-accent); box-shadow: 0 0 0 4px rgba(227, 164, 58, .25); color: var(--f-ink); font-size: 1.05rem; text-align: center; pointer-events: none; transition: top .4s, transform .4s, padding .4s, font-size .4s; }
+.flight-lock[hidden] { display: none; }
+.flight-lock strong { font-size: 1.25rem; color: var(--f-accent); }
+.flight-lock kbd { font-family: var(--font-mono); padding: 1px 7px; border: 1px solid var(--f-ink); border-radius: 3px; }
+.flight-lock.small { top: auto; bottom: 108px; transform: translate(-50%, 0); padding: 4px 12px; font-size: .8rem; gap: 0; grid-auto-flow: column; column-gap: 10px; border-width: 1px; box-shadow: none; }
+.flight-lock.small strong { font-size: .8rem; }
 
-.flight-touch { display: none; }
-.flight.touch .flight-touch { display: flex; position: absolute; left: 12px; right: 12px; bottom: 12px; justify-content: space-between; align-items: flex-end; gap: 10px; pointer-events: none; }
-.flight-pad, .flight-taps { display: grid; gap: 5px; pointer-events: auto; }
-.flight-pad { grid-template-columns: repeat(4, 54px); }
-.flight-taps { grid-template-columns: repeat(2, auto); }
-.flight-touch .fbtn { min-height: 44px; padding: 4px 6px; touch-action: none; }
-.flight.touch .hud-left { bottom: 118px; }
+/* the controls on the right: buttons, or the list of keys */
+.flight-controls-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; }
+.flight-controls-head h3 { margin: 0; }
+.flight-controls, .flight-keylist { user-select: none; -webkit-user-select: none; }
+.flight-controls[hidden], .flight-keylist[hidden] { display: none; }
+.flight-controls { display: grid; gap: 8px; }
+.flight-controls-section { display: grid; gap: 4px; }
+.flight-controls-name { display: flex; align-items: baseline; gap: 8px; font-size: .68rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--f-dim); }
+.flight-controls-name small { font-weight: 400; letter-spacing: 0; text-transform: none; }
+.flight-controls-row { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.flight-controls .fbtn { padding: 4px 8px; font-size: .74rem; touch-action: none; }
+.flight-controls .fbtn kbd { margin-left: 5px; }
+.flight-pad { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; }
+.flight-turn { display: grid; grid-template-columns: repeat(3, 52px); grid-template-areas: ". up ." "left down right"; gap: 5px; }
+.flight-turn .fbtn:nth-child(1) { grid-area: up; }
+.flight-turn .fbtn:nth-child(2) { grid-area: left; }
+.flight-turn .fbtn:nth-child(3) { grid-area: down; }
+.flight-turn .fbtn:nth-child(4) { grid-area: right; }
+.flight-pad .fbtn, .flight-turn .fbtn { min-height: 38px; font-size: .82rem; }
+.flight-pad .fbtn.down, .flight-turn .fbtn.down { background: var(--f-accent); color: #15100a; }
+.flight-controls input[type=range] { flex: 1 1 120px; accent-color: var(--f-accent); }
+.flight-slider-text { font-family: var(--font-mono); font-size: .74rem; min-width: 110px; text-align: right; }
+.flight-fov-row { font-family: var(--font-mono); font-size: .74rem; color: var(--f-dim); }
+.flight-fov-row input { width: 52px; text-align: right; font-family: var(--font-mono); font-size: .76rem; color: var(--f-ink); background: rgba(0, 0, 0, .45); border: 1px solid var(--f-line); padding: 2px 4px; }
+.flight-fov-row input.invalid, .flight-fov-zoom input.invalid { border-color: var(--f-warn); }
+.flight-fov-zoom { margin-left: auto; display: inline-flex; align-items: center; gap: 2px; }
+.flight-fov-row .flight-fov-zoom input { width: 44px; }
+.flight-fov.fbtn { font-family: var(--font-mono); font-size: .74rem; }
+.flight.touch .flight-controls .fbtn { min-height: 44px; }
 .flight.touch .hud-habitat { display: none; }
-.flight.touch .flight-hint { bottom: 118px; left: 12px; right: 12px; }
-.flight.touch .flight-lower { bottom: 142px; }
+/* the centre and the heading markers in the picture can be tapped */
+.hud-marker.tappable:not(.off-screen) svg { pointer-events: auto; cursor: pointer; }
 
 @media (max-width: 900px) {
   .flight { font-size: .74rem; }
@@ -366,11 +395,6 @@ html.flying { overflow: hidden; }   /* the page below does not scroll */
   .flight-lower { bottom: 6px; left: auto; right: 6px; transform: none; max-width: calc(100% - 12px); justify-content: flex-end; gap: 5px; }
   .flight-assists > span { display: none; }
   .flight-state, .flight-frame { width: min(320px, calc(100vw - 12px)); }
-  .flight.touch .flight-touch { left: 6px; right: 6px; bottom: 6px; }
-  .flight.touch .hud-left { bottom: 220px; }
-  .flight.touch .flight-lower { bottom: 158px; right: 6px; }
-  .flight.touch .flight-hint { bottom: 196px; }
-  .flight-pad { grid-template-columns: repeat(4, 46px); }
 }
 
 /* ---------- narrow screens: one column, the form is a drawer ---------- */

@@ -1097,6 +1097,21 @@ Revised on 2026-11-21:
   it; the thrust keys override it while held. The panels "Relative to the habitat" and
   "Ship" are gone. The heading markers and Face follow the frame of the panels:
   co-rotating, they show the motion against the hull.
+- The panel Controls on the right (button "Controls" in the bar) shows buttons or the
+  list of keys; touch screens start with the buttons, the choice is kept. Buttons, each
+  with its key: thrust and roll laid out as Q W E R over A S D F, held; turning as the
+  arrow keys, held; the throttle as a slider over the levels; the field of view; warp,
+  pause and restart. Assists and Face stay at the bottom. A tap on the centre or a
+  heading marker in the picture turns the nose to it. The old touch pad is gone.
+- The field of view: the bar shows height × width of the picture in degrees (the width
+  follows from the shape of the window); a click opens the controls at it. Either angle
+  can be written, as can the zoom against 60°; presets Tele 20°, Eye 60°, Wide 90°.
+  Ctrl + wheel anywhere in the flight (also the pinch of a touchpad, never the zoom of
+  the page) and two fingers on the view zoom, from 1° to 150° of height. Zoomed in, the
+  mouse, the arrow keys and the turn buttons turn the ship more finely.
+- While the mouse steers the ship (pointer lock), a large notice in the middle says that
+  Esc gives the pointer back; after 4 s it shrinks to a small one above the assists,
+  which stays as long as the mouse steers.
 - The markers of centre, forward and backward motion and nose stand in front of all
   panels and buttons. Off the picture, forward and backward both become arrows on the
   border; labels stand on the side towards the middle, so that none is cut.

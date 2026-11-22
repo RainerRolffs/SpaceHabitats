@@ -54,6 +54,7 @@ const KEY_REFERENCE = [
   ['A D', 'Thrust left, right'],
   ['R F', 'Thrust up, down'],
   ['1 to 9, wheel', 'Throttle level. Or write the value in the panel Acceleration.'],
+  ['Ctrl + wheel, pinch', 'Field of view: zoom in or out'],
   ['X', 'Assist: brake against the habitat'],
   ['C', 'Assist: ride along with the hull'],
   ['V', 'Assist: dock at the hub'],
@@ -67,6 +68,13 @@ const KEY_REFERENCE = [
 ];
 const TOUCH_HOLD = [['KeyQ', 'Roll left', '⟲'], ['KeyW', 'Thrust forward', 'Fwd'], ['KeyE', 'Roll right', '⟳'], ['KeyR', 'Thrust up', 'Up'],
                     ['KeyA', 'Thrust left', 'Left'], ['KeyS', 'Thrust backward', 'Back'], ['KeyD', 'Thrust right', 'Right'], ['KeyF', 'Thrust down', 'Down']];
+// the turning buttons of the controls panel, held like the arrow keys
+const TURN_HOLD = [['ArrowUp', 'Turn up', '↑'], ['ArrowLeft', 'Turn left', '←'], ['ArrowDown', 'Turn down', '↓'], ['ArrowRight', 'Turn right', '→']];
+// the field of view: the height of the picture in degrees, its limits and presets
+const VIEW_PRESETS = [['Tele', 20, 'Three times closer than the eye'], ['Eye', 60, 'About as the eye sees a screen'], ['Wide', 90, 'More around, smaller']];
+const VIEW_LIMITS = [1, 150];   // degrees of height: from far closer than the eye to very wide
+const WIDTH_LIMIT = 170;   // degrees: the widest picture that can be asked for
+const EYE_VIEW = 60;       // the zoom factor is against this height
 const GROUNDS = [['plotHull', 'Hull'], ['plotFlatGround', 'Flat floors'], ['plotSpiralingGround', 'Spiral floors']];
 const SURFACE_NAMES = { hull: 'hull', floors: 'floor', mirror: 'mirror', pv: 'photovoltaics', radiator: 'radiator' };
 // the coordinates and frames of the panels, and how they name the numbers of position, velocity and acceleration
@@ -131,7 +139,8 @@ export function createFlight(overlay, viewer, hooks = {}) {
   const hudEl = node('div');
   const hud = createHud(hudEl);
   const title = node('b', { class: 'flight-title' });
-  const keysButton = button('Keys', 'Show or hide the keys');
+  const keysButton = button('Controls', 'Show or hide the controls: buttons to fly the ship with mouse or touch, or the list of keys');
+  const viewReadout = button('', 'Field of view: the angles of the height and the width of the picture. Click to change them; Ctrl + wheel or a pinch zooms.', 'flight-fov');
   const groundSelect = node('select', { class: 'fselect', 'aria-label': 'What the view shows of the habitat', title: 'Hull, or the floors inside it for a flight inside' },
     GROUNDS.map(([value, text]) => node('option', { value, text })));
   const spinBox = node('input', { type: 'checkbox' });
@@ -140,7 +149,7 @@ export function createFlight(overlay, viewer, hooks = {}) {
   const helperBox = node('input', { type: 'checkbox' });
   const fullButton = button('Full screen');
   const closeButton = button('Close', 'Back to the workbench (Esc)', 'strong');
-  const bar = node('div', { class: 'flight-bar' }, [title, keysButton, groundSelect,
+  const bar = node('div', { class: 'flight-bar' }, [title, viewReadout, keysButton, groundSelect,
     node('label', { class: 'fcheck', title: 'Whether the habitat rotates' }, [spinBox, 'Rotation']),
     contactToggle.el,
     node('label', { class: 'fcheck', title: 'Rotation axis and co-rotation limit' }, [helperBox, 'Axis lines']),
@@ -208,11 +217,61 @@ export function createFlight(overlay, viewer, hooks = {}) {
     acceleration: angleLine(accelerationPanel, 'Nose to thrust', 'The angle between the nose and the thrust: 0° thrusting forward, 180° backward'),
   };
 
-  // key reference
-  const keyList = node('dl');
+  // The controls on the right: buttons for everything the keys do that is not elsewhere on the screen, or the list
+  // of keys. Each button shows its key, so the buttons also teach the keyboard.
+  const keyList = node('dl', { class: 'flight-keylist' });
   for (const [keys, what] of KEY_REFERENCE) keyList.append(node('dt', { text: keys }), node('dd', { text: what }));
-  const keysPanel = node('div', { class: 'flight-panel flight-keys' }, [node('h3', { text: 'Keys' }), keyList]);
+  const holdButton = ([code, label, text], key) => {
+    const b = button(text, label + (key ? ' (' + key + ')' : ''));
+    if (key) b.append(node('kbd', { text: key }));
+    b.setAttribute('aria-label', label);
+    b.dataset.hold = code;
+    return b;
+  };
+  const tapButton = (text, title, key, action) => {
+    const b = button(text, title + (key ? ' (' + key + ')' : ''));
+    if (key) b.append(node('kbd', { text: key }));
+    b.addEventListener('click', action);
+    return b;
+  };
+  const section = (name, note, ...content) => node('div', { class: 'flight-controls-section' },
+    [node('div', { class: 'flight-controls-name' }, [node('span', { text: name }), note ? node('small', { text: note }) : '']), ...content]);
+  // thrust and roll as the keys lie: Q W E R over A S D F
+  const thrustPad = node('div', { class: 'flight-pad' }, TOUCH_HOLD.map(entry => holdButton(entry, entry[0].replace('Key', ''))));
+  const turnPad = node('div', { class: 'flight-turn' }, TURN_HOLD.map(entry => holdButton(entry, null)));
+  const throttleSlider = node('input', { type: 'range', min: '0', max: '8', step: '1', 'aria-label': 'Throttle level' });
+  const throttleSliderText = node('output', { class: 'flight-slider-text' });
+  const fovHeight = node('input', { type: 'text', inputmode: 'decimal', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Field of view, height in degrees' });
+  const fovWidth = node('input', { type: 'text', inputmode: 'decimal', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Field of view, width in degrees' });
+  const fovZoom = node('input', { type: 'text', inputmode: 'decimal', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Zoom factor',
+    title: 'How much closer things look than with a height of 60°: 0.15 (150°) to 66 (1°)' });
+  const presetButtons = VIEW_PRESETS.map(([text, degrees, what]) => {
+    const b = tapButton(text + ' ' + degrees + '°', what, null, () => setFieldOfView(degrees));
+    b.setAttribute('aria-pressed', 'false');
+    b.dataset.degrees = degrees;
+    return b;
+  });
+  const pauseButton = tapButton('Pause', 'Pause or go on', 'Space', () => togglePause());
+  const buttonsView = node('div', { class: 'flight-controls' }, [
+    section('Thrust', 'hold', thrustPad),
+    section('Turn', 'hold, or drag the view; tap a marker to face it', turnPad),
+    section('Throttle', null, node('div', { class: 'flight-controls-row' }, [throttleSlider, throttleSliderText])),
+    section('View', 'height × width', node('div', { class: 'flight-controls-row flight-fov-row' }, [fovHeight, '° ×', fovWidth, '°', node('span', { class: 'flight-fov-zoom' }, ['zoom ×', fovZoom])]),
+      node('div', { class: 'flight-controls-row' }, presetButtons)),
+    section('Time', null, node('div', { class: 'flight-controls-row' }, [
+      tapButton('Warp −', 'Time warp down', ',', () => warpStep(-1)), tapButton('Warp +', 'Time warp up', '.', () => warpStep(1)), pauseButton,
+      tapButton('Restart', 'Back to the start', '⌫', () => restart())])),
+  ]);
+  const controlsMode = toggle([['buttons', 'Buttons', 'Buttons to fly the ship with mouse or touch'], ['keys', 'Keys', 'The keys of the keyboard']], 'Controls', value => setControlsMode(value, true));
+  const keysPanel = node('div', { class: 'flight-panel flight-keys' }, [node('div', { class: 'flight-controls-head' }, [node('h3', { text: 'Controls' }), controlsMode.el]), buttonsView, keyList]);
   const side = node('div', { class: 'flight-side' }, [keysPanel]);
+  function setControlsMode(mode, save) {
+    controlsMode.set(mode);
+    buttonsView.hidden = mode !== 'buttons';
+    keyList.hidden = mode !== 'keys';
+    if (save) try { localStorage.setItem('sh-flight-controls', mode); } catch (e) { /* storage is optional */ }
+  }
+  throttleSlider.addEventListener('input', () => setLevel(Number(throttleSlider.value)));
 
   const notice = node('div', { class: 'flight-notice', role: 'status', hidden: '' });
   // while the ship holds on to a surface: what it touches, and the way to fly on through it
@@ -222,6 +281,11 @@ export function createFlight(overlay, viewer, hooks = {}) {
   const contactText = node('span');
   const contactPrompt = node('div', { class: 'flight-contact', hidden: '' }, [contactText, flyThroughButton]);
   const hint = node('div', { class: 'flight-hint' });
+  // While the mouse steers the ship (pointer lock) the pointer is gone: a large notice says how to get it back, then
+  // it shrinks to a small one that stays as long as the mouse steers.
+  const lockNotice = node('div', { class: 'flight-lock', hidden: '', role: 'status' },
+    [node('strong', { text: 'The mouse steers the ship' }), node('span', {}, ['Press ', node('kbd', { text: 'Esc' }), ' to get the pointer back'])]);
+  let lockTimer = 0;
   // Ride along, when the throttle cannot hold the ship against the spin: set the throttle to what is needed, hold
   // the ship with a cable to the axis, or try anyway (the ship drifts outward)
   const rideText = node('span');
@@ -252,22 +316,9 @@ export function createFlight(overlay, viewer, hooks = {}) {
     })]);
   const lower = node('div', { class: 'flight-lower' }, [assistBar, viewBar]);
 
-  // controls for touch screens: held buttons for thrust and roll, taps for throttle, warp and pause
-  const touchHold = node('div', { class: 'flight-pad' }, TOUCH_HOLD.map(([code, label, text]) => {
-    const b = button(text, label);
-    b.setAttribute('aria-label', label);
-    b.dataset.hold = code;
-    return b;
-  }));
-  const tap = (text, label, action) => { const b = button(text, label); b.setAttribute('aria-label', label); b.addEventListener('click', action); return b; };
-  const touchTap = node('div', { class: 'flight-taps' }, [
-    tap('Throttle −', 'Throttle down', () => setLevel(level - 1)), tap('Throttle +', 'Throttle up', () => setLevel(level + 1)),
-    tap('Warp −', 'Time warp down', () => warpStep(-1)), tap('Warp +', 'Time warp up', () => warpStep(1)),
-    tap('Pause', 'Pause or go on', () => togglePause()), tap('Restart', 'Back to the start', () => restart()),
-  ]);
-  const touch = node('div', { class: 'flight-touch' }, [touchHold, touchTap]);
-
-  overlay.replaceChildren(viewEl, hudEl, bar, side, notice, contactPrompt, ridePrompt, lower, hint, touch);
+  overlay.replaceChildren(viewEl, hudEl, bar, side, notice, contactPrompt, ridePrompt, lower, hint, lockNotice);
+  // a tap on a marker in the picture turns the nose to it
+  hud.onMarker = id => face(id);
   hud.left.prepend(framePanel);
 
   // ---------- the flight ----------
@@ -525,6 +576,11 @@ export function createFlight(overlay, viewer, hooks = {}) {
     const gText = formatG(throttle / fc.STANDARD_GRAVITY);
     if (throttleG.textContent !== gText) throttleG.textContent = gText;
     throttleG.classList.toggle('warn', throttle > fc.COMFORT_LIMIT_G * fc.STANDARD_GRAVITY);
+    if (document.activeElement !== throttleSlider && throttleSlider.value !== String(level)) throttleSlider.value = String(level);
+    const sliderText = levelText + ' · ' + formatAcceleration(throttle);
+    if (throttleSliderText.textContent !== sliderText) throttleSliderText.textContent = sliderText;
+    if (pauseButton.firstChild.textContent !== (paused ? 'Go on' : 'Pause')) pauseButton.firstChild.textContent = paused ? 'Go on' : 'Pause';
+    showFieldOfView();
     drawGlobes(written, thrust);
   }
   // what the thrusters give now, in the axes of the panels
@@ -584,6 +640,49 @@ export function createFlight(overlay, viewer, hooks = {}) {
     cableStatus.classList.toggle('on', !!(c && c.taut));
   }
   // A field of place or motion that the pilot changed: the ship is put there, the other fields as they are now.
+  // ---------- the field of view ----------
+  // The viewer keeps the height of the picture in degrees; the width follows from the shape of the window.
+  const aspect = () => Math.max(1, viewEl.clientWidth) / Math.max(1, viewEl.clientHeight);
+  const toRadians = Math.PI / 180;
+  const widthOf = height => 2 * Math.atan(Math.tan(height * toRadians / 2) * aspect()) / toRadians;
+  const heightOf = width => 2 * Math.atan(Math.tan(Math.min(width, WIDTH_LIMIT) * toRadians / 2) / aspect()) / toRadians;
+  function setFieldOfView(height) {
+    if (!(height > 0)) return;
+    viewer.flight.fieldOfView = Math.min(VIEW_LIMITS[1], Math.max(VIEW_LIMITS[0], height));
+    fovHeight.classList.remove('invalid');
+    fovWidth.classList.remove('invalid');
+    fovZoom.classList.remove('invalid');
+    showFieldOfView();
+  }
+  function showFieldOfView() {
+    const height = viewer.flight.fieldOfView, width = widthOf(height);
+    const text = Math.round(height) + '° × ' + Math.round(width) + '°';
+    if (viewReadout.textContent !== text) viewReadout.textContent = text;
+    const round = x => String(Number(x.toPrecision(3)));
+    if (document.activeElement !== fovHeight && fovHeight.value !== round(height)) fovHeight.value = round(height);
+    if (document.activeElement !== fovWidth && fovWidth.value !== round(width)) fovWidth.value = round(width);
+    const zoom = Math.tan(EYE_VIEW * toRadians / 2) / Math.tan(height * toRadians / 2);
+    const zoomText = String(Number(zoom.toPrecision(2)));
+    if (document.activeElement !== fovZoom && fovZoom.value !== zoomText) fovZoom.value = zoomText;
+    for (const b of presetButtons) b.setAttribute('aria-pressed', String(Math.abs(Number(b.dataset.degrees) - height) < 0.05));
+  }
+  const heightOfZoom = zoom => 2 * Math.atan(Math.tan(EYE_VIEW * toRadians / 2) / zoom) / toRadians;
+  for (const [input, toHeight] of [[fovHeight, x => x], [fovWidth, heightOf], [fovZoom, heightOfZoom]]) {
+    input.addEventListener('change', () => {
+      const value = parseField(input.value);
+      const valid = value > 0 && (input === fovZoom || value < (input === fovWidth ? WIDTH_LIMIT : 180));
+      input.classList.toggle('invalid', !valid);
+      if (valid) setFieldOfView(toHeight(value));
+    });
+    input.addEventListener('keydown', event => { if (event.key === 'Enter') input.blur(); });
+  }
+  viewReadout.addEventListener('click', () => {
+    setPanel(keysPanel, keysButton, true);
+    setControlsMode('buttons', false);
+    fovHeight.focus();
+    fovHeight.select();
+  });
+
   // A length: the vector keeps its direction, or takes `otherwise` if it has none.
   const withLength = (vector, size, otherwise) => {
     const now = Math.hypot(...vector);
@@ -771,6 +870,10 @@ export function createFlight(overlay, viewer, hooks = {}) {
     locked = document.pointerLockElement === viewEl;
     lockChanged = performance.now();
     overlay.classList.toggle('locked', locked);
+    clearTimeout(lockTimer);
+    lockNotice.hidden = !locked;
+    lockNotice.classList.remove('small');
+    if (locked) lockTimer = setTimeout(() => lockNotice.classList.add('small'), 4000);
     updateHint();
   }
   function onFullscreenChange() {
@@ -789,12 +892,24 @@ export function createFlight(overlay, viewer, hooks = {}) {
   });
   viewEl.addEventListener('pointermove', event => {
     if (locked) {
-      look.yaw -= event.movementX * MOUSE_TURN;
-      look.pitch -= event.movementY * MOUSE_TURN;
+      // zoomed in, the mouse turns the ship more finely
+      const fine = viewer.flight.fieldOfView / EYE_VIEW;
+      look.yaw -= event.movementX * MOUSE_TURN * fine;
+      look.pitch -= event.movementY * MOUSE_TURN * fine;
       return;
     }
     const drag = drags.get(event.pointerId);
     if (!drag) return;
+    if (drags.size >= 2) {
+      // two fingers: the field of view follows their distance; they do not turn the ship
+      const other = [...drags.entries()].find(([id]) => id !== event.pointerId)[1];
+      const before = Math.hypot(drag.x - other.x, drag.y - other.y);
+      const after = Math.hypot(event.clientX - other.x, event.clientY - other.y);
+      if (before > 10 && after > 10) setFieldOfView(2 * Math.atan(Math.tan(viewer.flight.fieldOfView * toRadians / 2) * before / after) / toRadians);
+      drag.x = event.clientX;
+      drag.y = event.clientY;
+      return;
+    }
     // dragging moves the picture with the pointer: what was grabbed stays under it
     const perPixel = viewer.flight.fieldOfView * Math.PI / 180 / Math.max(1, viewEl.clientHeight);
     look.yaw += (event.clientX - drag.x) * perPixel;
@@ -804,12 +919,20 @@ export function createFlight(overlay, viewer, hooks = {}) {
   });
   for (const type of ['pointerup', 'pointercancel']) viewEl.addEventListener(type, event => drags.delete(event.pointerId));
   viewEl.addEventListener('wheel', event => {
+    if (event.ctrlKey) return;   // the overlay zooms the view
     event.preventDefault();
     wheel += event.deltaY;
     while (Math.abs(wheel) >= 60) { setLevel(level + (wheel < 0 ? 1 : -1)); wheel -= Math.sign(wheel) * 60; if (Math.abs(event.deltaY) >= 60) wheel = 0; }
   }, { passive: false });
   viewEl.addEventListener('contextmenu', event => event.preventDefault());
-  for (const b of touchHold.children) {
+  // Ctrl + wheel, which is also what the pinch of a touchpad sends, zooms the view wherever the pointer is in the
+  // flight, panels included, and never the page. (Ctrl+0 resets a page zoom made before.)
+  overlay.addEventListener('wheel', event => {
+    if (!event.ctrlKey) return;
+    event.preventDefault();
+    setFieldOfView(2 * Math.atan(Math.tan(viewer.flight.fieldOfView * toRadians / 2) * Math.exp(event.deltaY * 0.002)) / toRadians);
+  }, { passive: false });
+  for (const b of buttonsView.querySelectorAll('[data-hold]')) {
     b.addEventListener('pointerdown', event => { held.add(b.dataset.hold); b.classList.add('down'); try { b.setPointerCapture(event.pointerId); } catch (e) { /* optional */ } event.preventDefault(); });
     for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(type, () => { held.delete(b.dataset.hold); b.classList.remove('down'); });
     b.addEventListener('contextmenu', event => event.preventDefault());
@@ -824,8 +947,10 @@ export function createFlight(overlay, viewer, hooks = {}) {
     // turning: mouse or dragging, arrow keys, roll keys
     let yaw = look.yaw, pitch = look.pitch, roll = 0;
     look.yaw = look.pitch = 0;
-    yaw += KEY_TURN * dt * ((held.has('ArrowLeft') ? 1 : 0) - (held.has('ArrowRight') ? 1 : 0));
-    pitch += KEY_TURN * dt * ((held.has('ArrowUp') ? 1 : 0) - (held.has('ArrowDown') ? 1 : 0));
+    // zoomed in, the arrow keys and buttons turn more slowly, so that the picture does not race by
+    const keyTurn = KEY_TURN * Math.min(1, viewer.flight.fieldOfView / EYE_VIEW);
+    yaw += keyTurn * dt * ((held.has('ArrowLeft') ? 1 : 0) - (held.has('ArrowRight') ? 1 : 0));
+    pitch += keyTurn * dt * ((held.has('ArrowUp') ? 1 : 0) - (held.has('ArrowDown') ? 1 : 0));
     roll += ROLL_RATE * dt * ((held.has('KeyE') ? 1 : 0) - (held.has('KeyQ') ? 1 : 0));
     if (held.has('Alt')) {
       // free look: the head turns, the ship does not
@@ -934,8 +1059,12 @@ export function createFlight(overlay, viewer, hooks = {}) {
     startSelect.replaceChildren(...fc.namedStarts(scene).map(s => node('option', { value: s.id, text: s.name })), node('option', { value: 'custom', text: 'Custom' }));
     let keysShown = window.innerWidth >= 900;
     try { const saved = localStorage.getItem('sh-flight-keys'); if (saved) keysShown = saved === '1'; } catch (e) { /* storage is optional */ }
-    setPanel(keysPanel, keysButton, keysShown);
-    if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) overlay.classList.add('touch');
+    const coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+    if (coarse) overlay.classList.add('touch');
+    setPanel(keysPanel, keysButton, keysShown || coarse);
+    let mode = coarse ? 'buttons' : 'keys';
+    try { const saved = localStorage.getItem('sh-flight-controls'); if (saved === 'buttons' || saved === 'keys') mode = saved; } catch (e) { /* storage is optional */ }
+    setControlsMode(mode, false);
     held.clear();
     drags.clear();
 
