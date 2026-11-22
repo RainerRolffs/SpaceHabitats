@@ -12,12 +12,14 @@
 //   viewer.flight                           the view from a ship, for the flight overlay (flight.js):
 //     enter(host, {rotationalRadius, solarDistance})   the canvas moves into host, the orbit camera is kept aside,
 //                                           stars, Sun and the panel lines of hull and mirrors appear
-//     draw({r, q, hullAngle, near, far})    the picture from the point r [m] with the orientation q [x, y, z, w],
-//                                           the co-rotating parts turned by hullAngle [rad]
+//     draw({r, q, hullAngle, near, far, cable})   the picture from the point r [m] with the orientation q [x, y, z, w],
+//                                           the co-rotating parts turned by hullAngle [rad]. cable: {taut} draws a
+//                                           cable from the ship to the axis, at right angles to it.
 //     nearest(r, hullAngle)                 the nearest surface to the point r: {distance, point, corotating, group},
 //                                           or null while the search trees are not ready. Hidden parts do not count.
-//     hit(from, to, angleFrom, angleTo)     the first surface on the straight way between two points, with the hull
-//                                           angles at its start and end: {fraction, point, corotating, group} or null
+//     hit(from, to, angleFrom, angleTo, groups)   the first surface on the straight way between two points, with
+//                                           the hull angles at its start and end: {fraction, point, corotating, group}
+//                                           or null. groups: only parts of these groups count, else all visible ones.
 //     leave()                               everything as it was before enter
 //     active, fieldOfView                   whether a flight is shown, and its vertical field of view in degrees
 //   Distances and hits use three-mesh-bvh, which is loaded when the first flight starts. All points are in metres
@@ -382,6 +384,12 @@ export function createViewer(home) {
     color: 0xfff4d6, side: THREE.DoubleSide, depthWrite: false, transparent: true, opacity: 0.1, blending: THREE.AdditiveBlending }));
   for (const mesh of [sunDisc, sunGlow]) { mesh.position.set(0, 0, 1); mesh.frustumCulled = false; sky.add(mesh); }
   scene.add(sky);
+  // the cable of a flight, from the ship to the axis. It is given relative to the eye, which is the origin.
+  const cableLine = new THREE.Line(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3)),
+    new THREE.LineBasicMaterial({ color: 0xffb454 }));
+  cableLine.frustumCulled = false;
+  cableLine.visible = false;
+  scene.add(cableLine);
 
   // Search trees over the triangles of every surface, for distances and hits. The library comes from the CDN when
   // the first flight starts. Without it there are no distances and no contact, and the flight goes on.
@@ -420,7 +428,7 @@ export function createViewer(home) {
     }
     return best;
   }
-  function hit(from, to, angleFrom, angleTo) {
+  function hit(from, to, angleFrom, angleTo, groups) {
     if (!MeshBVH || !root) return null;
     let best = null;
     for (const [group, turns] of [[corotating, true], [fixed, false]]) {
@@ -432,7 +440,7 @@ export function createViewer(home) {
       ray.direction.set((b[0] - a[0]) / way, (b[1] - a[1]) / way, (b[2] - a[2]) / way);
       for (const object of group.children) {
         const tree = object.userData.tree;
-        if (!tree || !object.visible) continue;
+        if (!tree || !object.visible || (groups && !groups.includes(object.userData.group))) continue;
         const first = tree.raycastFirst(ray, THREE.DoubleSide, 0, way);
         if (first && first.distance <= way && (!best || first.distance / way < best.fraction)) {
           const p = [first.point.x, first.point.y, first.point.z];
@@ -490,6 +498,16 @@ export function createViewer(home) {
       camera.far = view.far;
       camera.updateProjectionMatrix();
       sky.scale.setScalar(view.far / 2);
+      cableLine.visible = !!view.cable;
+      if (view.cable) {
+        // from a little below the eye, so that it can be seen, to the axis
+        const positions = cableLine.geometry.attributes.position;
+        const below = new THREE.Vector3(0, -2 * view.near, 0).applyQuaternion(camera.quaternion);
+        positions.setXYZ(0, below.x, below.y, below.z);
+        positions.setXYZ(1, -x, -y, 0);
+        positions.needsUpdate = true;
+        cableLine.material.color.setHex(view.cable.taut ? 0xffb454 : 0x8a7a63);
+      }
       renderer.render(scene, camera);
     },
     leave() {
@@ -497,6 +515,7 @@ export function createViewer(home) {
       const saved = flying;
       flying = null;
       sky.visible = false;
+      cableLine.visible = false;
       seams.hull.value.z = seams.mirror.value.z = seams.floors.value.z = 0;
       setEye(eyes.fixed, 0, 0, 0);
       setEye(eyes.corotating, 0, 0, 0);
