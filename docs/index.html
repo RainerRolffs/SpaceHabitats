@@ -16,8 +16,9 @@
   <div class="site-bar">
     <a class="site-name" href="index.html" aria-current="page">Space Habitats</a>
     <nav class="site-links" aria-label="Site">
-      <a href="results.html">Results</a>
+      <a class="nav-fly" href="playground.html#preset=M.3&amp;fly=1">Fly</a>
       <a href="playground.html">Playground</a>
+      <a href="results.html">Results</a>
       <a href="#papers">Papers</a>
       <a href="https://github.com/RainerRolffs/SpaceHabitats">GitHub</a>
     </nav>
@@ -31,74 +32,61 @@
     <div class="eyebrow">A physical model by Rainer Rolffs</div>
     <h1>Energy flow and rotation in space habitats</h1>
     <p class="lede">A rotating habitat needs sunlight in, waste heat out, and a structure that holds air, people and
-      itself together at one gravity.</p>
-    <p class="lede">The model follows the power from the Sun through the habitat to deep space and sizes each
-      component along the way: mirrors, windows, photovoltaics, hull, coolant pipes and radiator. From the rotation it
-      computes the gravity on every floor and the structural mass that holds everything at its radius. It covers
-      habitats from a single person to trillions of people, in seven shapes.</p>
+      itself together at one gravity. The model sizes every part of it, for habitats from a single person to
+      trillions of people, in seven shapes.</p>
+    <div class="hero-actions">
+      <a class="cta" href="playground.html#preset=M.3&amp;fly=1">Fly to a habitat</a>
+      <a class="cta secondary" href="playground.html">Build your own</a>
+    </div>
+    <p class="hero-note">Both run the model in your browser. Or <a href="results.html">see the results</a> it
+      computes for the predefined habitats.</p>
   </div>
   <figure class="hero-figure">
-    <div class="plate"><img src="sketches/examples_2.png" alt="Sketch of a torus habitat for ten thousand people with its mirrors, photovoltaic ring and radiator" width="396" height="399"></div>
-    <figcaption class="legend" aria-label="Colours of the sketch">
-      <span><i style="--c:#2e8b2e"></i>Habitat</span>
-      <span><i style="--c:#e6d21e"></i>Mirrors</span>
-      <span><i style="--c:#2d4bd8"></i>Photovoltaics</span>
-      <span><i style="--c:#9a9a9a"></i>Radiator</span>
-      <span><i class="ring" style="--c:#d62020"></i>Critical co-rotational radius</span>
-    </figcaption>
+    <a class="flight-film" href="playground.html#preset=M.3&amp;fly=1" aria-label="Fly to the medium torus">
+      <video id="flightFilm" src="media/flight.webm" poster="media/flight-poster.jpg" width="960" height="720"
+        autoplay muted loop playsinline preload="metadata" aria-hidden="true"></video>
+      <span class="film-badge">Fly to it</span>
+    </a>
+    <figcaption>A ship flies in towards the hub of a torus for ten thousand people, past its mirrors, photovoltaic ring
+      and radiator. Steer it yourself with mouse and keyboard, or let the assists fly.</figcaption>
   </figure>
 </div>
 
-<div class="dests">
-  <section class="dest" id="papers">
-    <h2>Papers</h2>
-    <p>The model and its results in three publications.</p>
-    <ul class="papers">
-      <li>
-        <b>A Physical Model of the Energy Flow in Space Habitats</b>
-        <span class="links">
-          <a href="https://space.nss.org/wp-content/uploads/NSS-JOURNAL-Energy-Flow-in-Space-Habitats.pdf">Published version at NSS</a>
-          <a href="https://github.com/RainerRolffs/SpaceHabitats/blob/main/papers/EnergyFlow.pdf">PDF on GitHub</a>
-        </span>
-      </li>
-      <li>
-        <b>Rotation of Space Habitats</b>
-        <span class="links">
-          <a href="https://space.nss.org/wp-content/uploads/NSS-JOURNAL-Rotation-of-Space-Habitats.pdf">Published version at NSS</a>
-          <a href="https://github.com/RainerRolffs/SpaceHabitats/blob/main/papers/RotationOfSpaceHabitats.pdf">PDF on GitHub</a>
-        </span>
-      </li>
-      <li>
-        <b>Spreading Life to Space Habitats</b>
-        <span class="links">
-          <a href="https://www.researchgate.net/publication/394523296_Spreading_Life_to_Space_Habitats">Published version at ResearchGate</a>
-          <a href="https://github.com/RainerRolffs/SpaceHabitats/blob/main/papers/SpreadingLife.pdf">PDF on GitHub</a>
-        </span>
-      </li>
-    </ul>
-  </section>
+<section class="fleet" aria-labelledby="fleetHead">
+  <h2 id="fleetHead">Pick a habitat and fly</h2>
+  <ul class="fleet-list">
+    <li><a href="playground.html#preset=examples.0&amp;fly=1"><img src="sketches/examples_0.png" alt="" loading="lazy"><b>Dumbbell</b><span>1 person</span></a></li>
+    <li><a href="playground.html#preset=examples.1&amp;fly=1"><img src="sketches/examples_1.png" alt="" loading="lazy"><b>Tube</b><span>100 people</span></a></li>
+    <li><a href="playground.html#preset=examples.2&amp;fly=1"><img src="sketches/examples_2.png" alt="" loading="lazy"><b>Torus</b><span>10,000 people</span></a></li>
+    <li><a href="playground.html#preset=examples.3&amp;fly=1"><img src="sketches/examples_3.png" alt="" loading="lazy"><b>Asymmetric dumbbell</b><span>1 million people</span></a></li>
+    <li><a href="playground.html#preset=examples.5&amp;fly=1"><img src="sketches/examples_5.png" alt="" loading="lazy"><b>Sphere</b><span>6 million people</span></a></li>
+    <li><a href="playground.html#preset=examples.4&amp;fly=1"><img src="sketches/examples_4.png" alt="" loading="lazy"><b>Cylinder</b><span>100 million people</span></a></li>
+  </ul>
+</section>
 
-  <section class="dest">
-    <h2>Results</h2>
-    <p>Key assumptions, scaling from one kilowatt to 10<sup>18</sup> watts of habitat power, example habitats, and
-      seven shapes at three sizes.</p>
-    <a class="go" href="results.html">Open the results</a>
-  </section>
-
-  <section class="dest">
+<div class="ways">
+  <section class="way">
+    <div class="eyebrow">Explore</div>
     <h2>Playground</h2>
-    <p>Open any of the predefined habitats, change its parameters and see the results at once. Look at the habitat
-      in 3D and fly to it like an approaching spaceship. The model runs in your browser.</p>
+    <p>Open any predefined habitat, change its parameters and see the results at once. Scan its size, look at it
+      in 3D and fly to it.</p>
     <a class="go" href="playground.html">Open the playground</a>
   </section>
-
-  <section class="dest">
-    <h2>Code</h2>
-    <p>The Python model, with instructions to run it.</p>
-    <a class="go" href="https://github.com/RainerRolffs/SpaceHabitats">Repository on GitHub</a>
+  <section class="way">
+    <div class="eyebrow">Look up</div>
+    <h2>Results</h2>
+    <p>Key assumptions, scaling from one kilowatt to 10<sup>18</sup> watts of habitat power, example habitats,
+      and seven shapes at three sizes. A fixed reference to the papers.</p>
+    <a class="go" href="results.html">Open the results</a>
+  </section>
+  <section class="way">
+    <div class="eyebrow">Read</div>
+    <h2>Papers</h2>
+    <p>The model and its results in three publications: the energy flow, the rotation, and spreading life to
+      space habitats.</p>
+    <a class="go" href="#papers">To the papers</a>
   </section>
 </div>
-
 <section class="block" id="model">
   <div class="section-head">
     <div class="eyebrow">How the model works</div>
@@ -313,13 +301,45 @@
     <a href="results.html#assumptions">results page</a> lists the key assumptions and all parameters.</p>
 </section>
 
+<section class="block" id="papers">
+  <div class="section-head">
+    <div class="eyebrow">Publications</div>
+    <h2>Papers</h2>
+    <p>The model and its results in three publications. Each is available in its published version and as a PDF
+      in the repository.</p>
+  </div>
+  <ul class="papers">
+    <li>
+      <b>A Physical Model of the Energy Flow in Space Habitats</b>
+      <span class="links">
+        <a href="https://space.nss.org/wp-content/uploads/NSS-JOURNAL-Energy-Flow-in-Space-Habitats.pdf">Published version at NSS</a>
+        <a href="https://github.com/RainerRolffs/SpaceHabitats/blob/main/papers/EnergyFlow.pdf">PDF on GitHub</a>
+      </span>
+    </li>
+    <li>
+      <b>Rotation of Space Habitats</b>
+      <span class="links">
+        <a href="https://space.nss.org/wp-content/uploads/NSS-JOURNAL-Rotation-of-Space-Habitats.pdf">Published version at NSS</a>
+        <a href="https://github.com/RainerRolffs/SpaceHabitats/blob/main/papers/RotationOfSpaceHabitats.pdf">PDF on GitHub</a>
+      </span>
+    </li>
+    <li>
+      <b>Spreading Life to Space Habitats</b>
+      <span class="links">
+        <a href="https://www.researchgate.net/publication/394523296_Spreading_Life_to_Space_Habitats">Published version at ResearchGate</a>
+        <a href="https://github.com/RainerRolffs/SpaceHabitats/blob/main/papers/SpreadingLife.pdf">PDF on GitHub</a>
+      </span>
+    </li>
+  </ul>
+</section>
 </main>
 
 <footer class="wrap">
   <p>Rainer Rolffs. Last build of the results: <time id="buildDate">2026-11-15</time>.</p>
-  <p>This page gives the overview. The <a href="results.html">results page</a> shows what the model computes for its
-    predefined inputs and stays a fixed reference. In the <a href="playground.html">playground</a> you compute with
-    your own parameters.</p>
+  <p>The Python model is on <a href="https://github.com/RainerRolffs/SpaceHabitats">GitHub</a>, with instructions
+    to run it. The <a href="results.html">results page</a> shows what the model computes for its predefined inputs
+    and stays a fixed reference. In the <a href="playground.html">playground</a> you compute with your own
+    parameters and fly to the habitat.</p>
 </footer>
 
 </body>

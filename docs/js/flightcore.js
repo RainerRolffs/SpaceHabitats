@@ -74,6 +74,9 @@ export const APPROACH_SECONDS = 60;        // an approach arrives after this tim
 export const BRAKING_SECONDS = 20;         // the default throttle stops the approach speed in this time
 export const FAR_DISTANCE = 30;            // bounding radii, for the far view
 export const FAR_ELEVATION = Math.PI / 6;  // above the rotation plane
+export const OBLIQUE_DISTANCE = 3;         // bounding radii, where the default approach starts
+export const OBLIQUE_AZIMUTH = 25 * Math.PI / 180;     // of the default approach, around the axis from x
+export const OBLIQUE_ELEVATION = 38 * Math.PI / 180;   // of the default approach, above the rotation plane
 export const RIM_DISTANCE = 1.2;           // rotational radii, for riding the rim
 export const HUB_MARGIN = 0.1;             // rotational radii above the hull, for parking at the hub
 export const EYE_HEIGHT = 1.7;             // m above the floor at which the start inside puts the ship
@@ -805,7 +808,12 @@ export function namedStarts(scene) {
   const D = size.boundingRadius, R = size.rotationalRadius;
   const far = APPROACH_DISTANCE * D, speed = size.approachSpeed;
   const start = (id, name, frame, position, velocity, assist = null, look = 'centre') => ({ id, name, frame, position, velocity, assist, look });
+  // the default: from above and to the side, where mirrors, habitat and radiator all show, straight at the centre
+  // and arriving there in the time of an approach. The dock assist flies it in until the pilot takes over.
+  const oblique = [Math.cos(OBLIQUE_ELEVATION) * Math.cos(OBLIQUE_AZIMUTH), Math.cos(OBLIQUE_ELEVATION) * Math.sin(OBLIQUE_AZIMUTH), Math.sin(OBLIQUE_ELEVATION)];
+  const near = OBLIQUE_DISTANCE * D;
   return [
+    start('oblique', 'Approach and dock', 'inertial', scale(oblique, near), scale(oblique, -near / APPROACH_SECONDS), 'dock'),
     start('sunward', 'Sunward approach', 'inertial', [0, 0, far], [0, 0, -speed]),
     start('shadow', 'Shadow-side approach', 'inertial', [0, 0, -far], [0, 0, speed]),
     start('plane', 'In the rotation plane', 'inertial', [far, 0, 0], [-speed, 0, 0]),

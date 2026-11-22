@@ -59,6 +59,21 @@ body.workbench { height: 100vh; height: 100dvh; display: grid; grid-template-row
 .scale-bar { position: absolute; right: 12px; bottom: 9px; display: grid; justify-items: end; gap: 3px; pointer-events: none; font-family: var(--font-ui); color: #dfe5ee; }
 .scale-bar span { height: 5px; border: 1px solid #dfe5ee; border-top: 0; }
 .scale-bar b { font-size: .74rem; font-weight: 500; text-shadow: 0 0 3px #0b0f17; }
+/* the colours of the habitat, the same in the 3D view and in the sketch. Entries of hidden or absent parts go. */
+.view-legend {
+  position: absolute; right: 10px; top: 44px; z-index: 2; margin: 0; padding: 6px 9px; list-style: none; display: grid; gap: 3px;
+  font-family: var(--font-ui); font-size: .74rem; color: #4b5665; background: color-mix(in srgb, var(--plate) 86%, transparent); pointer-events: none;
+}
+.has-3d .view-legend { color: #dfe5ee; background: color-mix(in srgb, #0b0f17 70%, transparent); }
+.view-legend li { display: flex; align-items: center; gap: 7px; white-space: nowrap; }
+.view-legend i { width: 12px; height: 10px; background: var(--c); flex: none; border-radius: 1px; }
+.view-legend i.glass { opacity: .55; }
+.view-legend i.line { height: 0; border-top: 2px solid var(--c); background: none; }
+.view-legend i.line.dashed { border-top-style: dashed; }
+.hide-mirror .view-legend [data-for="mirror"], .hide-pv .view-legend [data-for="pv"], .hide-radiator .view-legend [data-for="radiator"],
+.hide-helper .view-legend [data-for="helper"], .no-cable .view-legend [data-for="cable"], .no-lit .view-legend [data-for="lit"] { display: none; }
+.view-part:not(.has-3d):has(#sketch[hidden]) .view-legend { display: none; }
+@media (max-width: 900px) { .view-legend { top: auto; bottom: 38px; font-size: .7rem; gap: 1px; padding: 4px 7px; } }
 .view-tools { position: absolute; top: 8px; left: 10px; z-index: 3; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px; max-width: calc(100% - 100px); font-family: var(--font-ui); }
 .view-tools select, .view-show > summary {
   font-family: var(--font-ui); font-size: .74rem; line-height: 1.3; color: var(--ink); background: var(--surface);

@@ -159,6 +159,7 @@ async function updateView() {
   if (want === view.shown) {
     if (view.reset) view.viewer.setScene(null, { reset: true });
     view.reset = false;
+    flightReady();   // a link that asks for a flight to the model already shown, e.g. the Fly of the header
     return;
   }
   if (want === view.asked) return;
@@ -168,6 +169,9 @@ async function updateView() {
     if (scene.superseded) return;
     if (!scene.ok) throw new Error(scene.error.message);
     view.viewer.setScene(scene, { reset: view.reset });
+    // the legend names only the parts this habitat has
+    $('#viewPart').classList.toggle('no-cable', !scene.parts.some(part => part.group === 'cable'));
+    $('#viewPart').classList.toggle('no-lit', !scene.parts.some(part => /_lit$/.test(part.name)));
     view.reset = false;
     view.error = null;
     view.shown = want;
@@ -219,7 +223,7 @@ function openFlight() {
 function loadFlight() {
   import('./flight.js').then(module => {
     view.flight = module.createFlight($('#flight'), view.viewer, {
-      onStart(start) { state.fly.start = start.id === 'sunward' ? null : start; writeUrl(); },
+      onStart(start) { state.fly.start = start.id === 'oblique' ? null : start; writeUrl(); },
       onClose() {
         view.flying = false;
         state.fly.open = false;
@@ -244,8 +248,10 @@ function saveViewOptions() {
 $('#viewGround').addEventListener('change', event => form.setValue('plotHullGround', event.target.value));
 for (const box of document.querySelectorAll('#viewShow input[data-group]')) {
   box.checked = viewOptions[box.dataset.group];
+  $('#viewPart').classList.toggle('hide-' + box.dataset.group, !box.checked);   // the legend leaves out what is hidden
   box.addEventListener('change', () => {
     viewOptions[box.dataset.group] = box.checked;
+    $('#viewPart').classList.toggle('hide-' + box.dataset.group, !box.checked);
     if (view.viewer) view.viewer.setVisible(box.dataset.group, box.checked);
     saveViewOptions();
   });

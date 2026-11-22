@@ -76,8 +76,8 @@ test('constant thrust follows the closed-form solution', () => {
   }
 });
 
-test('the default throttle stops the default approach in 20 s', () => {
-  let s = fc.initialState(null, SCENE);
+test('the default throttle stops the sunward approach in 20 s', () => {
+  let s = fc.initialState(fc.namedStarts(SCENE).find(x => x.id === 'sunward'), SCENE);
   const speed = norm(s.v);
   close(speed, 6 * SCENE.boundingRadius / 60);
   s = Object.assign({}, s, { thrust: fc.thrustDirection({ back: true }) });   // the ship looks at the centre and flies towards it
@@ -225,13 +225,18 @@ test('acceleration in g and habitat data', () => {
 test('named starts follow the specification', () => {
   const D = SCENE.boundingRadius, R = SCENE.rotationalRadius, omega = SCENE.rotationRate;
   const starts = fc.namedStarts(SCENE);
-  assert.deepEqual(starts.map(s => s.id), ['sunward', 'shadow', 'plane', 'hub', 'rim', 'floor', 'far']);
+  assert.deepEqual(starts.map(s => s.id), ['oblique', 'sunward', 'shadow', 'plane', 'hub', 'rim', 'floor', 'far']);
   const state = id => fc.initialState(starts.find(s => s.id === id), SCENE);
   for (const [id, position] of [['sunward', [0, 0, 6 * D]], ['shadow', [0, 0, -6 * D]], ['plane', [6 * D, 0, 0]]]) {
     const s = state(id);
     closeVector(s.r, position, 1e-12, id);
     closeVector(fc.step(s, 60).r, [0, 0, 0], 1e-9, id + ' arrives after 60 s');
   }
+  // the default: 3 bounding radii out, 38 degrees above the rotation plane, at the centre after 60 s
+  const oblique = state('oblique');
+  close(norm(oblique.r), 3 * D);
+  close(Math.asin(oblique.r[2] / norm(oblique.r)), 38 * Math.PI / 180);
+  closeVector(fc.step(oblique, 60).r, [0, 0, 0], 1e-9, 'oblique arrives after 60 s');
   const hub = state('hub');
   assert.ok(hub.r[0] === 0 && hub.r[1] === 0 && hub.r[2] > SCENE.hullHalfHeight && hub.r[2] < SCENE.hullHalfHeight + R);
   assert.deepEqual(hub.v, [0, 0, 0]);
@@ -242,8 +247,8 @@ test('named starts follow the specification', () => {
   close(norm(far.r), 30 * D);
   close(Math.asin(far.r[2] / norm(far.r)), Math.PI / 6);
   assert.deepEqual(far.v, [0, 0, 0]);
-  // riding along needs the assist that holds the place. The other starts have none.
-  assert.deepEqual(starts.filter(s => s.assist).map(s => s.id + ':' + s.assist), ['rim:hold', 'floor:hold']);
+  // riding along needs the assist that holds the place, the default approach docks. The other starts have none.
+  assert.deepEqual(starts.filter(s => s.assist).map(s => s.id + ':' + s.assist), ['oblique:dock', 'rim:hold', 'floor:hold']);
   // inside, the ship is a little inside the rim, looks along the rotation and has the axis overhead
   const floor = state('floor');
   close(fc.insideDepth(SCENE), 24);   // three tenths of the hull's half height, which is less than a twentieth of the radius
@@ -418,7 +423,7 @@ test('warp drops to 1 ten real seconds before the closest approach', () => {
 // ---- assists ----
 
 test('the brake assist stops the ship against the centre', () => {
-  const start = fc.initialState(null, SCENE);
+  const start = fc.initialState(fc.namedStarts(SCENE).find(x => x.id === 'sunward'), SCENE);
   const speed = norm(start.v), a = start.throttle;
   let s = start, frames = 0;
   while (norm(s.v) > 0 && frames < 1e5) { s = fc.advance(s, FRAME, { scene: SCENE, assist: 'stop' }); frames++; }

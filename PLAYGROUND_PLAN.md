@@ -1198,8 +1198,8 @@ there is no cap, since the result is exact.
 Warp drops to 1 automatically when the ship comes within one bounding radius, or
 when the time to closest approach falls under 10 real seconds.
 
-Throttle levels scale with the scene. The default level stops the default approach
-speed in about 20 seconds. The HUD shows the level in m/s2 and in g, and marks
+Throttle levels scale with the scene. The default level stops the speed of the
+approaches from 6 D in about 20 seconds. The HUD shows the level in m/s2 and in g, and marks
 values above 3 g as beyond crew comfort.
 
 ### 7.5 Initial conditions
@@ -1211,7 +1211,8 @@ radiator:
 
 | Name | Position | Velocity |
 |---|---|---|
-| Sunward approach, default | on the axis, 6 D towards the Sun | towards the centre, arriving in 60 s |
+| Approach and dock, default | 3 D out, 25 degrees around from x and 38 degrees above the plane, so that mirrors, habitat and radiator all show. The Dock assist is on (added 2026-11-22, the start of the hero film of the start page) | towards the centre, arriving in 60 s |
+| Sunward approach | on the axis, 6 D towards the Sun | towards the centre, arriving in 60 s |
 | Shadow-side approach | on the axis, 6 D away from the Sun | towards the centre, arriving in 60 s |
 | In the rotation plane | 6 D out along x | towards the centre, arriving in 60 s |
 | Parked at the hub | on the axis, just outside the hull | zero |
