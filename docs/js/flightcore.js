@@ -60,6 +60,7 @@
 //   land(state, from, hit, omega, margin)    the state of a ship that flew into a surface: stopped just before it
 //   dockPlan(scene, hub, margin)             the docking point: at the hull on the axis, else at the centre
 //   dockWaypoint(r, dock)                    where the dock assist flies to now: {point, phase}
+//   rideRadius(throttle, omega)              the largest distance from the axis at which Ride along fits the throttle
 
 export const STANDARD_GRAVITY = 9.80665;   // m/s2, one g of the HUD
 export const COMFORT_LIMIT_G = 3;          // the HUD marks commanded accelerations above this
@@ -77,6 +78,8 @@ export const FAR_ELEVATION = Math.PI / 6;  // above the rotation plane
 export const OBLIQUE_DISTANCE = 3;         // bounding radii, where the default approach starts
 export const OBLIQUE_AZIMUTH = 25 * Math.PI / 180;     // of the default approach, around the axis from x
 export const OBLIQUE_ELEVATION = 38 * Math.PI / 180;   // of the default approach, above the rotation plane
+export const FLYBY_DISTANCE = 1.3;         // bounding radii from the centre at the closest point of the fly-by
+export const FLYBY_ELEVATION = 35 * Math.PI / 180;     // of that point, above the rotation plane
 export const RIM_DISTANCE = 1.2;           // rotational radii, for riding the rim
 export const HUB_MARGIN = 0.1;             // rotational radii above the hull, for parking at the hub
 export const EYE_HEIGHT = 1.7;             // m above the floor at which the start inside puts the ship
@@ -84,6 +87,7 @@ export const INSIDE_DEPTH = [0.3, 0.05];   // the start inside lies this far ins
 export const ASSISTS = ['stop', 'hold', 'dock'];
 export const ASSIST_LIMITS = ['free', 'throttle'];   // how 'hold' and 'dock' treat the forces of the hull frame
 export const ASSIST_FRAME_SECONDS = 1 / 60;   // the step for which the thrust of an assist is quoted in the HUD
+export const RIDE_SPARE = 1.1;             // riding along at a lower radius leaves a tenth of the throttle to spare
 export const DOCK_TIME = 2;                // s: near the docking point the dock assist closes in with this time constant
 export const DOCK_TOLERANCE = 0.002;       // rotational radii, plus the contact margin: what counts as arrived at a waypoint
 
@@ -290,6 +294,7 @@ function commandFree(state, assist, omega, dt, dock, limit) {
     return speed > 0 && dt > 0 ? scale(velocity, -Math.min(state.throttle, speed / dt) / speed) : [0, 0, 0];
   };
   if (assist === 'hold' && thrusting) return { frame: 'hull', a: manual };
+  if (assist === 'hold' && dock && dock.ride) return rideCommand(state, dock.ride, dt);
   if (assist === 'dock' && !thrusting && dock) return dockCommand(state, dock, dt, limit === 'throttle' ? 0 : omega);
   if (assist === 'hold' && !thrusting && omega !== 0) {
     const radius = Math.hypot(state.r[0], state.r[1]);
@@ -444,14 +449,19 @@ export function onCable(before, after, dt, cable) {
 // ---- docking ----
 
 /** The docking point and the way to it. hub: {top, bottom}, the height at which the hull meets the axis on the
- *  side towards the Sun and on the other, or null where it does not. margin: how far before the hull the ship
- *  stops (the contact margin, so that it holds on). Returns {top, bottom, level, tolerance}: the docking heights
- *  on both sides (null: the centre, as there is no hull on the axis), the height above the habitat at which the
- *  ship goes to the axis, and how near counts as arrived. */
+ *  side towards the Sun and on the other, or null where it does not. A radiator holds the axis from the hull out
+ *  to its end on both sides, so there the ship docks at the end of the radiator instead: the hub is out of reach.
+ *  margin: how far before the surface the ship stops (the contact margin, so that it holds on). Returns {top,
+ *  bottom, level, tolerance}: the docking heights on both sides (null: the centre, as nothing is on the axis), the
+ *  height above habitat and radiator at which the ship goes to the axis, and how near counts as arrived. */
 export function dockPlan(scene, hub = {}, margin = 0) {
   const size = sceneSize(scene);
-  const top = hub && typeof hub.top === 'number' ? hub.top + margin / 2 : null;
-  const bottom = hub && typeof hub.bottom === 'number' ? hub.bottom - margin / 2 : null;
+  const end = size.radiatorEnd;
+  const hubTop = hub && typeof hub.top === 'number' ? hub.top : null, hubBottom = hub && typeof hub.bottom === 'number' ? hub.bottom : null;
+  const outer = (height, side) => (end > 0 && (height === null || side * height < end) ? side * end : height);
+  const topAt = outer(hubTop, 1), bottomAt = outer(hubBottom, -1);
+  const top = topAt === null ? null : topAt + margin / 2;
+  const bottom = bottomAt === null ? null : bottomAt - margin / 2;
   const highest = Math.max(size.hullHalfHeight, Math.abs(top || 0), Math.abs(bottom || 0));
   return { top, bottom, level: highest + HUB_MARGIN * size.rotationalRadius, tolerance: DOCK_TOLERANCE * size.rotationalRadius + margin };
 }
@@ -468,6 +478,28 @@ export function dockWaypoint(r, dock) {
   if (radius <= dock.tolerance) return { point: target, phase: 'down', side, target };
   if (side * r[2] < dock.level - dock.tolerance) return { point: [r[0], r[1], side * dock.level], phase: 'rise', side, target };
   return { point: [0, 0, side * dock.level], phase: 'over', side, target };
+}
+
+/** The largest distance from the axis at which riding along needs at most the throttle, with a tenth to spare for
+ *  the spin-up and small corrections. Infinity without rotation. */
+export function rideRadius(throttle, omega) {
+  return omega > 0 ? throttle / (RIDE_SPARE * omega * omega) : Infinity;
+}
+
+// Ride along on its way to a lower radius, where the throttle can hold the ship: it flies to the place `ride` =
+// {radius, height} at the ship's own angle around the axis, in the frame that does not rotate, and stops there.
+// The speed around the axis is braked on the way, so the ship needs no pull towards the axis. Within the throttle,
+// like the dock assist. The overlay hands over the waypoints of the way one by one and then spins the ship up
+// with the hull, with the ordinary Ride along.
+function rideCommand(state, ride, dt) {
+  const radius = Math.hypot(state.r[0], state.r[1]);
+  const c = radius > 1e-9 ? state.r[0] / radius : 1, s = radius > 1e-9 ? state.r[1] / radius : 0;
+  const way = sub([ride.radius * c, ride.radius * s, ride.height], state.r);
+  const distance = length(way);
+  const wanted = distance > 0 ? scale(way, Math.min(Math.sqrt(state.throttle * distance), distance / DOCK_TIME) / distance) : [0, 0, 0];
+  const change = sub(wanted, state.v);
+  const needed = dt > 0 ? length(change) / dt : 0;
+  return { frame: 'inertial', a: needed > 0 ? scale(change, Math.min(state.throttle, needed) / length(change)) : [0, 0, 0] };
 }
 
 // The acceleration that brings the ship to the waypoint and stops it there: far away it closes in at the speed
@@ -695,6 +727,9 @@ export function sceneSize(scene = {}) {
     rotationalRadius,
     boundingRadius,
     hullHalfHeight: positive(scene.hullHalfHeight) || rotationalRadius,
+    // the radiator is a plate that holds the axis, from the hull out to this distance on both sides; 0 without one
+    radiatorEnd: positive(scene.emissionRadius) && positive(scene.emissionLength)
+      ? (positive(scene.hullHalfHeight) || rotationalRadius) + positive(scene.emissionLength) : 0,
     approachSpeed: APPROACH_DISTANCE * boundingRadius / APPROACH_SECONDS,
   };
 }
@@ -809,11 +844,14 @@ export function namedStarts(scene) {
   const far = APPROACH_DISTANCE * D, speed = size.approachSpeed;
   const start = (id, name, frame, position, velocity, assist = null, look = 'centre') => ({ id, name, frame, position, velocity, assist, look });
   // the default: from above and to the side, where mirrors, habitat and radiator all show, straight at the centre
-  // and arriving there in the time of an approach. The dock assist flies it in until the pilot takes over.
+  // and arriving there in the time of an approach. No assist: the pilot brakes, or picks one.
   const oblique = [Math.cos(OBLIQUE_ELEVATION) * Math.cos(OBLIQUE_AZIMUTH), Math.cos(OBLIQUE_ELEVATION) * Math.sin(OBLIQUE_AZIMUTH), Math.sin(OBLIQUE_ELEVATION)];
   const near = OBLIQUE_DISTANCE * D;
+  // the fly-by: it coasts past the habitat on the sunward side and misses everything, closest after 60 s
+  const pass = FLYBY_DISTANCE * D, by = [0, pass * Math.cos(FLYBY_ELEVATION), pass * Math.sin(FLYBY_ELEVATION)];
   return [
-    start('oblique', 'Approach and dock', 'inertial', scale(oblique, near), scale(oblique, -near / APPROACH_SECONDS), 'dock'),
+    start('oblique', 'Approach from above', 'inertial', scale(oblique, near), scale(oblique, -near / APPROACH_SECONDS)),
+    start('flyby', 'Fly-by', 'inertial', [far, by[1], by[2]], [-speed, 0, 0]),
     start('sunward', 'Sunward approach', 'inertial', [0, 0, far], [0, 0, -speed]),
     start('shadow', 'Shadow-side approach', 'inertial', [0, 0, -far], [0, 0, speed]),
     start('plane', 'In the rotation plane', 'inertial', [far, 0, 0], [-speed, 0, 0]),

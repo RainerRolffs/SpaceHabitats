@@ -1043,8 +1043,19 @@ Revised on 2026-11-15, after the milestone, as asked:
   stops half a contact margin before it, so that contact holds the ship there. Without a
   hull on the axis (a torus) it flies to the centre. The hub is found by a ray along the
   axis against hull and floors.
+  Revised 2026-11-22: the radiator is a plate that holds the axis from the hull out to
+  its end on both sides, so the hub cannot be reached along the axis. With a radiator the
+  ship docks at its end on the axis, and goes over to the axis above it.
 - Match and Hold were one assist apart from manual thrust, so they are one now: Ride
   along (C), which is the former Hold. Links with flyAssist=match open with it.
+  Added 2026-11-25: when the throttle cannot hold the ship where it is, the question of
+  Ride along also offers the largest radius the throttle holds (with a tenth to spare)
+  and flies there first: straight in, or along the axis to the nearest height from
+  which the way in is clear, then in. A way is clear when the whole circle around the
+  axis is free at every point of it, since the ship does not turn with the hull on the
+  way, and when the way flown ahead with the flight's own physics, including the wide
+  swing while the speed of the rim is braked, meets no surface. Then Ride along spins
+  the ship up there. Without a clear way the choice is not offered.
 - Cable to the axis: a checkbox and a length in the state panel. The cable runs to a
   ring that slides freely along the axis, so it only limits the distance from the axis.
   A ship that reaches the length is caught (the outward speed is taken away); while
@@ -1211,12 +1222,13 @@ radiator:
 
 | Name | Position | Velocity |
 |---|---|---|
-| Approach and dock, default | 3 D out, 25 degrees around from x and 38 degrees above the plane, so that mirrors, habitat and radiator all show. The Dock assist is on (added 2026-11-22, the start of the hero film of the start page) | towards the centre, arriving in 60 s |
+| Approach from above, default | 3 D out, 25 degrees around from x and 38 degrees above the plane, so that mirrors, habitat and radiator all show. No assist (added 2026-11-22) | towards the centre, arriving in 60 s |
+| Fly-by | 6 D out along x, passing 1.3 D from the centre at 35 degrees above the plane, on the sunward side | along -x at the approach speed, closest after 60 s; it misses everything |
 | Sunward approach | on the axis, 6 D towards the Sun | towards the centre, arriving in 60 s |
 | Shadow-side approach | on the axis, 6 D away from the Sun | towards the centre, arriving in 60 s |
 | In the rotation plane | 6 D out along x | towards the centre, arriving in 60 s |
 | Parked at the hub | on the axis, just outside the hull | zero |
-| Riding the rim | 1.2 rotational radii out along x | co-rotating with the hull |
+| Riding the rim | 1.2 rotational radii out along x | co-rotating with the hull. Ride along is on, with the throttle it needs |
 | Far view | 30 D out, 30 degrees above the plane | zero |
 
 ### 7.6 HUD

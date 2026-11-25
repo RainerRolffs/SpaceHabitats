@@ -352,6 +352,20 @@ html.flying { overflow: hidden; }   /* the page below does not scroll */
 .hud-nose.off-screen path:first-child { display: none; }
 .hud-nose.off-screen .arrow { display: inline; }
 
+.hud-left[hidden] { display: none; }
+/* the warning before an impact: under the notices, red-edged, with the brake at hand */
+.flight-impact { position: absolute; z-index: 5; top: 104px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; padding: 6px 8px 6px 14px; background: rgba(8, 12, 19, .9); border: 1px solid var(--f-warn); color: var(--f-ink); font-weight: 600; box-shadow: 0 0 0 3px rgba(255, 143, 107, .25); }
+.flight-impact[hidden] { display: none; }
+.flight-impact .fbtn { font-size: .82rem; padding: 4px 12px; }
+/* the card of the first flight */
+.flight-intro { position: absolute; z-index: 8; top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(440px, calc(100% - 24px)); display: grid; gap: 10px; padding: 18px 22px 20px; background: rgba(8, 12, 19, .94); border: 2px solid var(--f-accent); box-shadow: 0 0 0 4px rgba(227, 164, 58, .25); color: var(--f-ink); }
+.flight-intro[hidden] { display: none; }
+.flight-intro strong { font-size: 1.15rem; color: var(--f-accent); }
+.flight-intro p { margin: 0; color: var(--f-dim); font-size: .86rem; }
+.flight-intro-keys { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 14px; margin: 2px 0 4px; font-size: .86rem; }
+.flight-intro-keys dt { font-family: var(--font-mono); color: var(--f-accent); white-space: pre; }
+.flight-intro-keys dd { margin: 0; }
+.flight-intro .fbtn { justify-self: end; font-size: .9rem; padding: 6px 22px; }
 .flight-notice { position: absolute; top: 64px; left: 50%; transform: translateX(-50%); max-width: min(560px, 80%); padding: 6px 12px; background: var(--f-accent); color: #15100a; font-weight: 600; text-align: center; pointer-events: none; }
 .flight-notice[hidden] { display: none; }
 .flight-hint { position: absolute; bottom: 12px; left: 290px; right: 250px; color: var(--f-dim); text-align: center; text-shadow: 0 0 3px #000, 0 0 3px #000; pointer-events: none; }
@@ -407,6 +421,7 @@ html.flying { overflow: hidden; }   /* the page below does not scroll */
   .hud-left { top: 70px; left: 6px; bottom: 6px; }
   .hud-habitat { display: none; }
   .flight-hint { bottom: 176px; left: 6px; right: 6px; }
+  .flight-impact { top: 96px; max-width: calc(100% - 12px); }
   .flight-lower { bottom: 6px; left: auto; right: 6px; transform: none; max-width: calc(100% - 12px); justify-content: flex-end; gap: 5px; }
   .flight-assists > span { display: none; }
   .flight-state, .flight-frame { width: min(320px, calc(100vw - 12px)); }

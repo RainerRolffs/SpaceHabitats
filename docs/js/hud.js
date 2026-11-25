@@ -259,7 +259,8 @@ export function createHud(host) {
     set('gravity', formatG(out.spinGravityG));
     const firing = out.acceleration > 1e-9;
     const dock = out.dock;
-    const assistText = !out.assist ? '' : (ASSIST_NAMES[out.assist] || out.assist) + (!dock ? '' : dock.docked ? ', docked' : ', ' + DOCK_PHASES[dock.phase] + ' ' + formatLength(dock.distance));
+    const assistText = !out.assist ? '' : (ASSIST_NAMES[out.assist] || out.assist) + (!dock ? '' : dock.docked ? ', docked' : ', ' + DOCK_PHASES[dock.phase] + ' ' + formatLength(dock.distance))
+      + (out.rideIn ? ', in to ' + formatLength(out.rideIn) : '');
     const source = out.contact ? 'holding on' : out.thrusting ? thrusterNames(out.thrust) + (out.assist === 'hold' ? ' · ' + assistText : '')
       : out.assist ? assistText : out.setThrust ? 'set here' : firing ? 'thrust' : 'off';
     set('thrusters', source + (firing && !out.contact ? ' · ' + formatG(out.accelerationG) : '') + (out.beyondThrottle > 0 ? ' · above throttle' : ''),

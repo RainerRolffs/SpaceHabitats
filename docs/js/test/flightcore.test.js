@@ -225,7 +225,7 @@ test('acceleration in g and habitat data', () => {
 test('named starts follow the specification', () => {
   const D = SCENE.boundingRadius, R = SCENE.rotationalRadius, omega = SCENE.rotationRate;
   const starts = fc.namedStarts(SCENE);
-  assert.deepEqual(starts.map(s => s.id), ['oblique', 'sunward', 'shadow', 'plane', 'hub', 'rim', 'floor', 'far']);
+  assert.deepEqual(starts.map(s => s.id), ['oblique', 'flyby', 'sunward', 'shadow', 'plane', 'hub', 'rim', 'floor', 'far']);
   const state = id => fc.initialState(starts.find(s => s.id === id), SCENE);
   for (const [id, position] of [['sunward', [0, 0, 6 * D]], ['shadow', [0, 0, -6 * D]], ['plane', [6 * D, 0, 0]]]) {
     const s = state(id);
@@ -237,6 +237,10 @@ test('named starts follow the specification', () => {
   close(norm(oblique.r), 3 * D);
   close(Math.asin(oblique.r[2] / norm(oblique.r)), 38 * Math.PI / 180);
   closeVector(fc.step(oblique, 60).r, [0, 0, 0], 1e-9, 'oblique arrives after 60 s');
+  // the fly-by misses: closest after 60 s, 1.3 bounding radii from the centre, outside everything
+  const flyby = fc.readouts(state('flyby'), SCENE).closestApproach;
+  close(flyby.time, 60);
+  close(flyby.distance, 1.3 * D);
   const hub = state('hub');
   assert.ok(hub.r[0] === 0 && hub.r[1] === 0 && hub.r[2] > SCENE.hullHalfHeight && hub.r[2] < SCENE.hullHalfHeight + R);
   assert.deepEqual(hub.v, [0, 0, 0]);
@@ -247,8 +251,8 @@ test('named starts follow the specification', () => {
   close(norm(far.r), 30 * D);
   close(Math.asin(far.r[2] / norm(far.r)), Math.PI / 6);
   assert.deepEqual(far.v, [0, 0, 0]);
-  // riding along needs the assist that holds the place, the default approach docks. The other starts have none.
-  assert.deepEqual(starts.filter(s => s.assist).map(s => s.id + ':' + s.assist), ['oblique:dock', 'rim:hold', 'floor:hold']);
+  // riding along needs the assist that holds the place. The other starts have none.
+  assert.deepEqual(starts.filter(s => s.assist).map(s => s.id + ':' + s.assist), ['rim:hold', 'floor:hold']);
   // inside, the ship is a little inside the rim, looks along the rotation and has the axis overhead
   const floor = state('floor');
   close(fc.insideDepth(SCENE), 24);   // three tenths of the hull's half height, which is less than a twentieth of the radius
@@ -735,6 +739,13 @@ test('the dock assist flies over the hull to the docking point on the axis', () 
   // docked: at rest against the hub, which turns
   closeVector(riding.r, [0, 0, 80.25], plan.tolerance);
   // a habitat without hull on the axis: the docking point is the centre
+  // a radiator holds the axis from the hull to its end: the ship docks there, and goes over above it
+  const withRadiator = Object.assign({}, SCENE, { emissionRadius: 300, emissionLength: 700 });
+  const atEnd = fc.dockPlan(withRadiator, { top: 80, bottom: -80 }, 0.5);
+  close(atEnd.top, 780.25);
+  close(atEnd.bottom, -780.25);
+  assert.ok(atEnd.level > 780);
+  assert.equal(fc.dockWaypoint([600, 0, 500], atEnd).phase, 'rise');
   const ring = fc.dockPlan(SCENE, {}, 0.5);
   closeVector(fc.dockWaypoint([0, 0, 900], ring).target, [0, 0, 0]);
   let t = fc.createState({ r: [0, 0, 900], throttle: 4 });
@@ -847,4 +858,34 @@ test('a taut cable holds a ship that rides along, so the thrusters need not', ()
   assert.ok(out.acceleration < 1e-6, 'riding along, the thrusters rest: ' + out.acceleration);
   close(out.cable.tension, w * w * 600, 1e-3);
   close(Math.hypot(...out.felt), w * w * 600, 1e-3);
+});
+
+test('Ride along at a lower radius: within the throttle in to where the throttle holds the ship, then it rides there', () => {
+  const omega = SCENE.rotationRate, R = SCENE.rotationalRadius;
+  // riding beside the rim needs more than this throttle
+  const throttle = 3;
+  let s = Object.assign(fc.initialState(fc.namedStarts(SCENE).find(x => x.id === 'rim'), SCENE), { throttle });
+  assert.ok(fc.rideAlongNeeds(s, omega) > throttle);
+  const radius = fc.rideRadius(throttle, omega);
+  close(radius * omega * omega * 1.1, throttle);
+  // the way in: up to a height clear of the hull, then in
+  const height = 2 * SCENE.hullHalfHeight;
+  const tolerance = 0.5;
+  const options = target => ({ scene: SCENE, assist: 'hold', limit: 'throttle', dock: target ? { ride: target } : null });
+  let frames = 0, maxThrust = 0;
+  for (const target of [{ radius: 1.2 * R, height }, { radius, height }]) {
+    while (Math.hypot(Math.hypot(s.r[0], s.r[1]) - target.radius, s.r[2] - target.height) > tolerance && frames < 1e5) {
+      maxThrust = Math.max(maxThrust, fc.thrustAcceleration(s, 'hold', omega, FRAME, { ride: target }, 'throttle'));
+      s = fc.advance(s, FRAME, options(target));
+      frames++;
+    }
+  }
+  assert.ok(frames < 1e5, 'arrives');
+  assert.ok(maxThrust <= throttle * (1 + 1e-9), 'within the throttle: ' + maxThrust);
+  // then the ordinary Ride along spins the ship up and holds it, within the throttle
+  s = fly(s, 60 * 120, options(null));
+  const place = fc.toCylindrical(fc.toRotating(s, omega, s.t));
+  assert.ok(Math.abs(place.position[0] - radius) < 2, 'radius ' + place.position[0]);
+  assert.ok(fc.readouts(s, SCENE, { assist: 'hold', limit: 'throttle' }).speedRotating < 0.05, 'stands still against the hull');
+  assert.ok(fc.thrustAcceleration(s, 'hold', omega, FRAME, null, 'throttle') <= throttle * (1 + 1e-9));
 });
