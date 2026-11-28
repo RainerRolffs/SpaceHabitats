@@ -1,4 +1,4 @@
-// The instruments of the flight overlay (PLAYGROUND_PLAN.md, 7.6): readouts as text, and markers drawn over the view.
+// The instruments of the flight overlay: readouts as text, and markers drawn over the view.
 //   const hud = createHud(host);
 //   hud.update(frame)          frame: {readouts, viewQ, fieldOfView, r, v, forward, paused, spinning, corotating}
 //                                readouts     of flightcore.readouts, with position, surface, contact, assist,

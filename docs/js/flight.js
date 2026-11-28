@@ -1,4 +1,4 @@
-// The flight overlay of the playground (PLAYGROUND_PLAN.md, 3.5 and section 7): a ship flies to the habitat that
+// The flight overlay of the playground: a ship flies to the habitat that
 // the 3D view shows. The physics is flightcore.js, the picture is drawn by viewer.flight, the instruments by hud.js.
 // This module holds the overlay, the input of keyboard, mouse and touch, the initial conditions, the panel of the
 // ship's state, the assists, the cable to the axis, the contact with surfaces, the direction of view and the loop.

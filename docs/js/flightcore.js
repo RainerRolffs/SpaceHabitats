@@ -1,5 +1,5 @@
 // The physics of the flight mode: a ship near a rotating habitat. Pure functions, no three.js and no page, so
-// they run under `node --test "docs/js/test/*.test.js"`. Specification: PLAYGROUND_PLAN.md, section 7.
+// they run under `node --test "docs/js/test/*.test.js"`.
 //
 // Units are metres, seconds and radians. Vectors are arrays [x, y, z], quaternions arrays [x, y, z, w] as in
 // three.js. No function changes its arguments.
