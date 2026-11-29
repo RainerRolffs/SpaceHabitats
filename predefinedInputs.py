@@ -107,7 +107,9 @@ class DefaultInput:
     numberRuns = 1  # set e.g. to 6 to compute examples with changeParameters
     # the following needs to be declared only if numberRuns > 1
     iRun = 0  # initialized
-    label = []  # initialized
+
+    def __init__(self):
+        self.label = []  # one label per run, filled by changeParameters (per instance, not shared between input classes)
 
     def changeParameters(self, iRun):
         self.iRun = iRun

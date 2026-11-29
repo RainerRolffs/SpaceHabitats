@@ -1,0 +1,20 @@
+{
+ "hash": "7bcbe2616029",
+ "files": [
+  "absorption.py",
+  "connection.py",
+  "emission.py",
+  "gravity.py",
+  "habitat.py",
+  "helpers.py",
+  "hullTransfer.py",
+  "light.py",
+  "optimizer.py",
+  "shape.py",
+  "structure.py",
+  "predefinedInputs.py",
+  "input.py",
+  "webapi.py",
+  "geometry.py"
+ ]
+}

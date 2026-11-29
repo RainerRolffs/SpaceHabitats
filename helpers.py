@@ -36,7 +36,7 @@ class CoolingHelper:
                 self.incomingTemp = self.outgoingTemp - inp.tempDiffFlow
             else:
                 self.incomingTemp = inp.minHabTemp - inp.minTempDiffHabCoolant
-                self.outgoingTemp = inp.incomingTemp + inp.tempDiffFlow
+                self.outgoingTemp = self.incomingTemp + inp.tempDiffFlow
         self.outgoingDewPoint = 1 / (1 / self.outgoingTemp - math.log(inp.outgoingRelativeHumidity) / 5321)
         if inp.coolantType == CoolantType.Liquid:
             self.coolantDensity = inp.liquidDensity

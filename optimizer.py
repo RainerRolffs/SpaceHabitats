@@ -9,7 +9,7 @@ def getOptimizedResult(inp: Input, power, hullPowerPerSurface):
     # computation with start values:
     res = Habitat(inp, power, inp.absorptionFrictionFraction, inp.connectionFrictionFraction, inp.emissionFrictionFraction, hullPowerPerSurface)
     if res.coolingPower == 0:
-        return Habitat(power, 0, 0, 0)
+        return Habitat(inp, power, 0, 0, 0, hullPowerPerSurface)
 
     # new friction fractions:
     linearMass = res.connection.outerConnectionCoolantMass + res.emission.emissionSurfaceMass \

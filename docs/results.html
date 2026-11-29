@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="en" class="has-page-links">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Results · Space Habitats</title>
+<meta name="description" content="Results of a physical model of energy flow and rotation in space habitats: key assumptions, scaling with size, example habitats and seven shapes at three sizes.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..125,400..700&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+
+<header class="site-header">
+  <div class="site-bar">
+    <a class="site-name" href="index.html">Space Habitats</a>
+    <nav class="site-links" aria-label="Site">
+      <a class="nav-fly" href="playground.html#preset=M.3&amp;fly=1">Fly</a>
+      <a href="playground.html">Playground</a>
+      <a href="results.html" aria-current="page">Results</a>
+      <a href="index.html#papers">Papers</a>
+      <a href="https://github.com/RainerRolffs/SpaceHabitats">GitHub</a>
+    </nav>
+  </div>
+  <nav class="page-links" aria-label="Sections of this page">
+    <div class="page-links-inner">
+      <a href="#assumptions">Assumptions</a>
+      <a href="#scan">Size scan</a>
+      <a href="#examples">Examples</a>
+      <a href="#shapes">Shapes</a>
+    </div>
+  </nav>
+</header>
+
+<main class="wrap">
+
+<div class="page-head" id="top">
+  <div class="eyebrow">Results</div>
+  <h1>What the model gives for its predefined inputs</h1>
+  <p class="lede">How the masses and sizes of a habitat's components scale with its size, six example habitats and a
+    one-person proposal, and seven shapes at three sizes. The <a href="index.html">start page</a> has the overview,
+    the papers and how the model works.</p>
+</div>
+
+<section class="block" id="assumptions">
+  <div class="section-head">
+    <div class="eyebrow">Inputs</div>
+    <h2>Key assumptions</h2>
+    <p>The defaults that set the scale of all results. Each input set below changes only what is listed for it.</p>
+  </div>
+  <div class="table-wrap">
+    <table class="assumptions" id="keyTable">
+      <thead><tr><th>Assumption</th><th>Default</th><th>Parameter</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+  <ul class="set-lines" id="setLines"></ul>
+
+  <p class="more-link"><a id="allParamsLink" href="playground.html#preset=default">All parameters with their defaults</a>
+    open in the playground, where the form is the complete list.</p>
+</section>
+
+<section class="block" id="scan">
+  <div class="section-head">
+    <div class="eyebrow">Results · size scan</div>
+    <h2>How a cylinder scales</h2>
+    <p id="scanIntro"></p>
+  </div>
+  <div class="controls">
+    <div class="control-group"><span class="control-label">Size axis</span><div class="chips" id="xChips">
+      <button class="chip" type="button" data-x="habPower" aria-pressed="true">Habitat power</button>
+      <button class="chip" type="button" data-x="habVolume" aria-pressed="false">Interior volume</button>
+      <button class="chip" type="button" data-x="population" aria-pressed="false">Population</button>
+    </div></div>
+  </div>
+  <div class="fig-grid" id="scanCharts"></div>
+
+  <h3 style="margin:32px 0 12px">Where the cylinder reaches its limits</h3>
+  <p class="prose small muted" style="margin-bottom:14px">The smallest size in the scan at which each condition first holds.</p>
+  <ul class="limits" id="limits"></ul>
+  <p class="more-link"><a href="playground.html#preset=default&amp;tab=scan">Try other parameters</a> in the playground: it computes this scan for any input.</p>
+</section>
+
+<section class="block" id="examples">
+  <div class="section-head">
+    <div class="eyebrow">Results · examples</div>
+    <h2>Six habitats from one to a hundred million people</h2>
+    <p>Each example uses a different shape. The seventh card is the proposal for a single person. The sketches show the
+      habitat in green, its co-rotating light collection in yellow, the photovoltaic ring in blue, the radiator in grey
+      and the critical co-rotational radius as a dashed red circle.</p>
+  </div>
+  <div class="cards" id="exampleCards"></div>
+</section>
+
+<section class="block" id="shapes">
+  <div class="section-head">
+    <div class="eyebrow">Results · shapes</div>
+    <h2>Seven shapes at three sizes</h2>
+    <p id="shapeIntro"></p>
+  </div>
+  <div class="controls">
+    <div class="control-group"><span class="control-label">Size</span><div class="chips" id="sizeChips"></div></div>
+  </div>
+  <div class="table-wrap" style="margin-bottom:22px">
+    <table class="shape-table" id="shapeTable"><thead></thead><tbody></tbody></table>
+  </div>
+  <div class="fig-grid">
+    <div class="figure">
+      <div class="figure-head"><h3 id="shapeGravTitle">Ground gravity distribution</h3></div>
+      <div class="plot short" id="shapeGravity"></div>
+      <p class="caption">Share of ground area per floor at the gravity of that floor, for the selected size.</p>
+    </div>
+    <div class="figure">
+      <div class="figure-head"><h3>Hull and structural mass per volume, all sizes</h3></div>
+      <div class="plot short" id="shapeScan"></div>
+      <p class="caption">Solid: hull mass per interior volume. Dotted: structural mass per interior volume. Geometry of the medium set; a curve stops where the model has no solution.</p>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer class="wrap">
+  <p id="footerNote"></p>
+  <p>The <a href="index.html">start page</a> has the overview, the papers and how the model works.</p>
+</footer>
+
+<dialog id="dlg">
+  <div class="dlg-head"><h3 id="dlgTitle"></h3><button class="btn" id="dlgClose" type="button">Close</button></div>
+  <div class="dlg-body" id="dlgBody"></div>
+</dialog>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/plotly.js/3.1.0/plotly.min.js"></script>
+<script src="data.js"></script>
+<script src="js/charts.js"></script>
+<script>
+(function () {
+  const D = window.SH_DATA;
+  const { $, el, fmt, fmtPop, shapeName } = SH;
+  const code = name => '<code>' + name + '</code>';
+  // the name of a predefined model in the playground: "M.3" for the fourth run of the medium set, "proposal" for a single run
+  const presetId = (set, i) => set.runs.length > 1 ? set.id + '.' + i : set.id;
+  const playgroundLink = (set, run, text) => el('a', { class: 'play-link', href: 'playground.html#preset=' + presetId(set, set.runs.indexOf(run)), text: text || 'Open in playground' });
+
+  $('#footerNote').textContent = 'Model results generated on ' + D.generated + ' with the code in the SpaceHabitats repository. Charts drawn with Plotly.';
+
+  // ---------- key assumptions ----------
+  // Rows in the order shown. A row with several parameters gives a range. Which parameters count is set by the key flag of docs/build.py.
+  const KEY_ROWS = [
+    [['volumePerPerson'], 'Interior volume per person'],
+    [['powerPerPerson'], 'Power per person'],
+    [['interiorMassPerPerson'], 'Interior mass per person'],
+    [['hullSurfaceDensity'], 'Surface density of the hull'],
+    [['maxGravity'], 'Gravity on the outermost floor'],
+    [['airPressure'], 'Air pressure'],
+    [['stressPerDensity'], 'Tensile stress per density of the structural material'],
+    [['constantFloorHeight'], 'Floor height, part independent of radius'],
+    [['variableFloorHeight'], 'Floor height, part that grows with lower gravity'],
+    [['solarDistance'], 'Distance to the Sun'],
+    [['electricFraction'], 'Electric share of the habitat power'],
+    [['electricEfficiency'], 'Efficiency of converting sunlight to electricity'],
+    [['minHabTemp', 'maxHabTemp'], 'Temperature range of the habitat'],
+    [['coolantType'], 'Coolant']
+  ];
+  (function keyAssumptions() {
+    const P = Object.fromEntries(D.params.map(p => [p.name, p]));
+    const value = p => /^[-+0-9.e]+$/i.test(p.value) ? fmt(Number(p.value), 4) : p.value;
+    const unit = p => p.unit.split('=')[0].replace('^2', '²').replace('^3', '³');
+    const listed = new Set();
+    const rows = KEY_ROWS.filter(([names]) => names.every(n => P[n] && P[n].key));
+    rows.forEach(([names]) => names.forEach(n => listed.add(n)));
+    // a parameter flagged as key without a row here still shows, with its source comment
+    D.params.filter(p => p.key && !listed.has(p.name)).forEach(p => rows.push([[p.name], p.comment || p.name]));
+    $('#keyTable tbody').replaceChildren(...rows.map(([names, label]) => {
+      const ps = names.map(n => P[n]);
+      const u = unit(ps[0]);
+      return el('tr', {}, [
+        el('td', { text: label }),
+        el('td', { class: 'value', html: ps.map(value).join(' to ') + (u ? '<small>' + u + '</small>' : '') }),
+        el('td', { class: 'name', html: names.map(code).join(', ') })
+      ]);
+    }));
+  })();
+
+  // ---------- input sets: one line each, naming what the set changes ----------
+  function setChanges(set) {
+    const names = [];
+    set.runs.forEach(r => Object.keys(r.overrides || {}).forEach(k => { if (!names.includes(k)) names.push(k); }));
+    const constant = [], varying = [];
+    for (const k of names) {
+      const vals = set.runs.map(r => (r.overrides || {})[k]);
+      if (vals.every(v => v === vals[0])) constant.push(k + ' = ' + vals[0]); else varying.push(k);
+    }
+    return { names, constant, varying };
+  }
+  (function setLines() {
+    const population = D.params.find(p => p.name === 'population');
+    // the link opens the first habitat of the set in the playground, with only its changed parameters shown
+    const line = (id, title, html) => el('li', {}, [el('b', { text: title }), el('span', { class: 'changes', html }),
+      el('a', { href: 'playground.html#preset=' + id + '&changed=1', text: 'Parameters of this set' })]);
+    const lines = [line('default', 'Default', 'Changes nothing. It drives the size scan, with ' + code('population') + ' = ' + population.value + '.')];
+    for (const set of D.sets) {
+      const c = setChanges(set);
+      let html;
+      if (c.names.length > 8) html = c.names.length + ' parameters differ from the defaults.';
+      else {
+        const wrap = s => s.replace(/^(\w+)/, '<code>$1</code>');
+        html = c.constant.map(wrap).join(', ');
+        if (c.varying.length) html += (html ? '. ' : '') + 'Different per habitat: ' + c.varying.map(code).join(', ');
+        html += '.';
+      }
+      lines.push(line(presetId(set, 0), set.title, html));
+    }
+    $('#setLines').replaceChildren(...lines);
+  })();
+
+  $('#allParamsLink').textContent = 'All ' + D.params.length + ' parameters with their defaults';
+
+  // ---------- size scan ----------
+  const S = D.scan.series;
+  $('#scanIntro').innerHTML = 'The default input set: a cylinder 1.3 times as long as its radius, 1600 m³ and 40 kW per person, computed for ' +
+    S.population.length + ' sizes from ' + fmt(S.habPower[0], 1) + ' W to ' + fmt(S.habPower[S.habPower.length - 1], 1) +
+    ' W of habitat power, i.e. ' + fmt(S.population[0], 2) + ' to ' + fmt(S.population[S.population.length - 1], 2) +
+    ' people. Every curve is divided by habitat power or interior volume, so a flat line means linear scaling.';
+  const scan = SH.scanCharts($('#scanCharts'), S);
+  $('#xChips').querySelectorAll('.chip').forEach(b => b.addEventListener('click', () => {
+    $('#xChips').querySelectorAll('.chip').forEach(c => c.setAttribute('aria-pressed', String(c === b)));
+    scan.setX(b.dataset.x);
+  }));
+
+  $('#limits').replaceChildren(...SH.limitItems(D.scan.limits));
+
+  // ---------- run cards ----------
+  const { FLAG_LABELS } = SH;
+  const pills = run => SH.pills(run.flags);
+  // opts.tag: a label above the title. opts.note: a sentence below it.
+  function runCard(set, run, opts) {
+    opts = opts || {};
+    const r = run.results;
+    const img = el('div', { class: 'plate', title: 'Enlarge sketch' }, [el('img', { src: run.sketch, alt: 'Sketch of ' + run.label, loading: 'lazy' })]);
+    img.addEventListener('click', () => openSketch(run));
+    const kv = SH.keyNumbers(r);
+    const btn = el('button', { class: 'btn', type: 'button', text: 'All results' });
+    btn.addEventListener('click', () => openResults(set, run));
+    const body = [];
+    if (opts.tag) body.push(el('div', { class: 'eyebrow', text: opts.tag }));
+    body.push(el('div', { class: 'card-title' }, [el('h3', { text: run.label }), el('span', { class: 'shape', text: shapeName(run.shape) })]));
+    if (opts.note) body.push(el('p', { class: 'card-note', text: opts.note }));
+    body.push(kv, pills(run));
+    for (const rep of run.reports) body.push(el('p', { class: 'report', text: rep }));
+    body.push(el('div', { class: 'card-actions' }, [btn, playgroundLink(set, run)]));
+    return el('article', { class: 'card' }, [img, el('div', { class: 'card-body' }, body)]);
+  }
+
+  // dialog
+  const dlg = $('#dlg');
+  $('#dlgClose').addEventListener('click', () => dlg.close());
+  dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
+  function openSketch(run) {
+    $('#dlgTitle').textContent = run.label;
+    $('#dlgBody').replaceChildren(el('div', { class: 'plate' }, [el('img', { src: run.sketch, alt: 'Sketch of ' + run.label })]));
+    dlg.showModal();
+  }
+  function openResults(set, run) {
+    $('#dlgTitle').textContent = run.label + ' · ' + set.title;
+    const rows = [];
+    let group = null;
+    for (const q of D.quantities) {
+      if (q.group !== group) { group = q.group; rows.push(el('tr', { class: 'group' }, [el('td', { colspan: '3', text: group })])); }
+      rows.push(el('tr', {}, [el('td', { text: q.label }), el('td', { class: 'num', html: fmt(run.results[q.key], 4) }), el('td', { class: 'unit', text: q.unit })]));
+    }
+    const notes = el('div', { class: 'dlg-notes' }, [pills(run)]);
+    for (const rep of run.reports) notes.appendChild(el('p', { class: 'report', text: rep }));
+    const ovKeys = Object.keys(run.overrides || {});
+    if (ovKeys.length) notes.appendChild(el('p', { class: 'small muted', html: 'Changed from the defaults: ' + ovKeys.map(k => code(k) + ' = ' + run.overrides[k]).join(', ') }));
+    $('#dlgBody').replaceChildren(notes, el('div', { class: 'table-wrap' }, [el('table', {}, [
+      el('thead', {}, [el('tr', {}, [el('th', { text: 'Quantity' }), el('th', { class: 'num', text: 'Value' }), el('th', { text: 'Unit' })])]),
+      el('tbody', {}, rows)])]));
+    dlg.showModal();
+  }
+
+  // ---------- examples, with the proposal as a seventh card ----------
+  const EX = D.sets.find(s => s.id === 'examples');
+  const PR = D.sets.find(s => s.id === 'proposal');
+  $('#exampleCards').replaceChildren(
+    ...EX.runs.map(r => runCard(EX, r)),
+    ...PR.runs.map(r => runCard(PR, r, { tag: 'Proposal', note: PR.description + ' ' + Object.keys(r.overrides).length + ' parameters differ from the defaults.' })),
+    el('div', { class: 'figure' }, [
+      el('div', { class: 'figure-head' }, [el('h3', { text: 'Ground gravity distribution of the six examples' })]),
+      el('div', { class: 'plot short', id: 'exGravity' }),
+      el('p', { class: 'caption', text: 'Share of the total ground area on each floor, plotted at the gravity of that floor. The outermost floor sits at the maximum gravity.' })
+    ]));
+  SH.drawGravity('exGravity', EX.runs);
+
+  // ---------- shapes ----------
+  const SIZES = ['S', 'M', 'L'].map(id => D.sets.find(s => s.id === id));
+  let sizeIdx = 1;
+  $('#shapeIntro').textContent = 'The small, medium and large input sets compute the same seven shapes for 100, 10,000 and 1,000,000 people. ' +
+    'The proportions of each shape differ between the sets; the small set halves the maximum gravity for the cylinder and the oblate spheroid.';
+  const SHAPE_ROWS = [
+    ['rotationalRadius', 'Rotational radius', 'm', 'min'], ['rotationRate_rpm', 'Rotation rate', 'rpm', 'min'], ['numberFloors', 'Floors', '', null],
+    ['averageGroundGravity', 'Mean ground gravity', 'm/s²', 'max'], ['hullSurface', 'Hull surface', 'm²', 'min'],
+    ['hullMass', 'Hull mass', 'kg', 'min'], ['totalStructuralMass', 'Structural mass', 'kg', 'min'], ['totalCoolingMass', 'Cooling mass', 'kg', 'min'],
+    ['totalMass', 'Total mass', 'kg', 'min'], ['massPerPerson', 'Mass per person', 'kg', 'min'], ['coRotationalRadius', 'Co-rotational radius', 'm', null],
+    ['emissionRadius', 'Radiator radius', 'm', null]
+  ];
+  function renderSizeChips() {
+    $('#sizeChips').replaceChildren(...SIZES.map((s, i) => {
+      const b = el('button', { class: 'chip', type: 'button', 'aria-pressed': String(i === sizeIdx), text: s.title });
+      b.addEventListener('click', () => { sizeIdx = i; renderSizeChips(); renderShapes(); });
+      return b;
+    }));
+  }
+  function renderShapes() {
+    const set = SIZES[sizeIdx];
+    const thead = $('#shapeTable thead'), tbody = $('#shapeTable tbody');
+    // the sketches are the header row of the table
+    thead.replaceChildren(el('tr', {}, [el('th', { text: 'Quantity' })].concat(set.runs.map(run => {
+      const plate = el('div', { class: 'plate', title: 'Enlarge sketch' }, [el('img', { src: run.sketch, alt: 'Sketch of ' + run.label, loading: 'lazy' })]);
+      plate.addEventListener('click', () => openSketch(run));
+      return el('th', { class: 'sketch', scope: 'col' }, [plate, run.label]);
+    }), [el('th', { text: 'Unit' })])));
+    const rows = SHAPE_ROWS.map(([key, label, unit, best]) => {
+      const vals = set.runs.map(r => r.results[key]);
+      const valid = vals.filter(v => v !== null && v !== undefined);
+      const target = best === 'min' ? Math.min(...valid) : best === 'max' ? Math.max(...valid) : null;
+      return el('tr', {}, [el('td', { text: label })].concat(vals.map(v => el('td', { class: 'num' + (target !== null && v === target ? ' best' : ''), html: key === 'numberFloors' ? String(v) : fmt(v, 3) })), [el('td', { class: 'unit', text: unit })]));
+    });
+    rows.push(el('tr', {}, [el('td', { text: 'Status' })].concat(set.runs.map(r => {
+      const bad = FLAG_LABELS.filter(([k]) => k !== 'naturalCooling' && !r.flags[k]).map(([, , no]) => no);
+      return el('td', { class: bad.length ? 'report' : 'muted', text: bad.length ? bad.join('; ') : 'no limits reached' });
+    }), [el('td', {})])));
+    rows.push(el('tr', {}, [el('td', { text: 'All results' })].concat(set.runs.map(r => {
+      const b = el('button', { class: 'btn', type: 'button', text: 'Open' });
+      b.addEventListener('click', () => openResults(set, r));
+      return el('td', { class: 'num' }, [b]);
+    }), [el('td', {})])));
+    rows.push(el('tr', {}, [el('td', { text: 'Playground' })].concat(set.runs.map(r => el('td', { class: 'num' }, [playgroundLink(set, r, 'Open')])), [el('td', {})])));
+    tbody.replaceChildren(...rows);
+    $('#shapeGravTitle').textContent = 'Ground gravity distribution, ' + set.title.toLowerCase();
+    SH.drawGravity('shapeGravity', set.runs);
+  }
+  renderSizeChips(); renderShapes(); SH.drawShapeScan('shapeScan', D.shapeScan);
+
+  // ---------- theme changes ----------
+  SH.onThemeChange(() => {
+    scan.redraw(); SH.drawGravity('exGravity', EX.runs); SH.drawGravity('shapeGravity', SIZES[sizeIdx].runs); SH.drawShapeScan('shapeScan', D.shapeScan);
+  });
+})();
+</script>
+</body>
+</html>

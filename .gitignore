@@ -1,3 +1,14 @@
 ﻿.idea
 __pycache__
 default
+
+# run outputs of main.py: one directory per project of the input
+/default/
+/Examples/
+/L/
+/M/
+/S/
+/proposal/
+/sphere/
+/test/
+*.zip
