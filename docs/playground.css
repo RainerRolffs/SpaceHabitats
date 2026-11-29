@@ -223,7 +223,6 @@ html.flying { overflow: hidden; }   /* the page below does not scroll */
 /* the panel of keys on the right */
 .flight-side { position: absolute; z-index: 2; top: 46px; right: 12px; width: min(330px, calc(100% - 24px)); max-height: calc(100% - 180px); overflow-y: auto; display: grid; gap: 8px; }
 .flight-panel, .hud-panel { background: var(--f-plate); border: 1px solid var(--f-line); padding: 8px 11px 9px; }
-.flight-panel { background: rgba(8, 12, 19, .93); }
 .flight-panel[hidden] { display: none; }
 .flight-panel h3, .hud-panel h3 { font-size: .68rem; font-weight: 600; letter-spacing: .09em; text-transform: uppercase; color: var(--f-dim); margin: 0 0 5px; }
 .hud-panel dl + h3 { margin-top: 9px; }

@@ -50,8 +50,8 @@ const ASSISTS = [
 ];
 const FACE_KEYS = { KeyN: 'prograde', KeyB: 'retrograde', KeyM: 'centre' };
 const FACES = [
-  ['prograde', 'Forward', 'N', 'Turn the ship so that its nose points along its motion relative to the habitat (N)'],
-  ['retrograde', 'Backward', 'B', 'Turn the ship so that its nose points against its motion: thrust forward then brakes (B)'],
+  ['prograde', 'Forward', 'N', 'Keep the nose along the motion relative to the habitat, until you turn the ship yourself. Again switches it off (N)'],
+  ['retrograde', 'Backward', 'B', 'Keep the nose against the motion, so that thrust forward brakes, until you turn the ship yourself. Again switches it off (B)'],
   ['centre', 'Centre', 'M', 'Keep the nose on the centre of the habitat, until you turn the ship yourself. Again switches it off (M)'],
 ];
 const KEY_REFERENCE = [
@@ -67,7 +67,7 @@ const KEY_REFERENCE = [
   ['C', 'Assist: ride along with the hull'],
   ['V', 'Assist: dock at the hub'],
   ['T', 'Contact or fly through the surfaces'],
-  ['N B', 'Turn the nose along the motion, against it'],
+  ['N B', 'Keep the nose along the motion, against it, until you turn the ship'],
   ['M', 'Keep the nose on the centre, until you turn the ship'],
   ['Alt', 'Hold to look around without turning the ship'],
   [', .', 'Time warp down, up'],
@@ -341,7 +341,7 @@ export function createFlight(overlay, viewer, hooks = {}) {
       const b = button(text + ' ', what);
       b.append(node('kbd', { text: key }));
       faceButtons[id] = b;
-      if (id === 'centre') b.setAttribute('aria-pressed', 'false');
+      b.setAttribute('aria-pressed', 'false');
       b.addEventListener('click', () => face(id));
       return b;
     })]);
@@ -359,7 +359,7 @@ export function createFlight(overlay, viewer, hooks = {}) {
   let assist = null;         // 'stop', 'hold', 'dock' or none
   let dock = null;           // the plan of the dock assist, renewed every picture while it is on
   let docked = false;        // the dock assist has arrived, for the notice
-  let facing = null;         // 'centre': the nose is kept on the centre until the pilot turns the ship
+  let facing = null;         // 'prograde', 'retrograde' or 'centre': the nose is kept there until the pilot turns the ship
   let impactChecked = -Infinity;   // when the way ahead was last searched for a surface
   let cable = null;          // {length} of the cable to the axis, or none
   let contactOn = true;      // whether the ship holds on to surfaces or flies through them
@@ -553,28 +553,47 @@ export function createFlight(overlay, viewer, hooks = {}) {
     const w = corotating ? omegaNow() : 0;
     return [state.v[0] + w * state.r[1], state.v[1] - w * state.r[0], state.v[2]];
   };
-  // Turns the ship once, so that its nose points along the motion (in the frame of the panels) or against it. The
-  // ship keeps its up as far as it can. Then it is steered as before. Centre stays on: every picture turns the nose
-  // to the centre again, until the pilot turns the ship by mouse, keys or buttons, or picks Centre again.
-  function face(id) {
-    if (id === 'centre' && facing === 'centre') { setFacing(null); return; }
-    setFacing(null);
+  // Where the nose is kept for Forward, Backward and Centre: along the motion (in the frame of the panels), against
+  // it, or to the centre. Null where there is no direction: the ship stands still, or is at the centre.
+  function faceDirection(id) {
     const v = shownVelocity();
     const direction = id === 'centre' ? state.r.map(x => -x) : id === 'retrograde' ? v.map(x => -x) : v;
-    const scaleOf = id === 'centre' ? margin : 1e-6;
-    if (!(Math.hypot(...direction) > scaleOf)) {
+    return Math.hypot(...direction) > (id === 'centre' ? margin : 1e-6) ? direction : null;
+  }
+  const noseTo = direction => fc.lookAt(state.r, state.r.map((x, i) => x + direction[i]), fc.rotate(state.q, [0, 1, 0]));
+  // Turns the nose along the motion, against it or to the centre, keeping the ship's up as far as it can, and keeps it
+  // there: every picture turns the nose again, until the pilot turns the ship by mouse, keys or buttons, or picks the
+  // same button again.
+  function face(id) {
+    if (facing === id) { setFacing(null); return; }
+    setFacing(null);
+    const direction = faceDirection(id);
+    if (!direction) {
       notify(id === 'centre' ? 'The ship is at the centre.' : corotating ? 'The ship does not move against the hull.' : 'The ship does not move relative to the habitat.');
       return;
     }
-    const to = state.r.map((x, i) => x + direction[i]);
-    state = Object.assign({}, state, { q: fc.lookAt(state.r, to, fc.rotate(state.q, [0, 1, 0])) });
+    state = Object.assign({}, state, { q: noseTo(direction) });
     free.yaw = free.pitch = look.yaw = look.pitch = 0;
     stateDrawn = -Infinity;
-    if (id === 'centre') setFacing('centre');
+    setFacing(id);
   }
   function setFacing(next) {
     facing = next;
-    faceButtons.centre.setAttribute('aria-pressed', String(facing === 'centre'));
+    for (const [id, b] of Object.entries(faceButtons)) b.setAttribute('aria-pressed', String(id === facing));
+  }
+  // Keeps the nose where Face set it. Forward and Backward end when the motion turns round in one picture, as when
+  // braking stops the ship: following it would flip the nose and thrust on.
+  function keepFacing() {
+    if (!facing) return;
+    const direction = faceDirection(facing);
+    if (!direction) return;
+    const nose = fc.rotate(state.q, [0, 0, -1]);
+    if (facing !== 'centre' && direction[0] * nose[0] + direction[1] * nose[1] + direction[2] * nose[2] < 0) {
+      notify((facing === 'prograde' ? 'Forward' : 'Backward') + ' is off: the motion turned round.');
+      setFacing(null);
+      return;
+    }
+    state = Object.assign({}, state, { q: noseTo(direction) });
   }
   // Where the hull meets the axis, on the side of the Sun and on the other: the first hull or floor that a ray
   // along the axis from outside meets. Without one the dock assist flies to the centre.
@@ -1124,9 +1143,9 @@ export function createFlight(overlay, viewer, hooks = {}) {
     }
     const turning = yaw !== 0 || pitch !== 0 || roll !== 0;
     const thrust = fc.thrustDirection({ forward: held.has('KeyW'), back: held.has('KeyS'), left: held.has('KeyA'), right: held.has('KeyD'), up: held.has('KeyR'), down: held.has('KeyF') });
-    if (turning && facing) { setFacing(null); notify('Centre is off: you turned the ship.'); }
+    if (turning && facing) { notify(FACES.find(f => f[0] === facing)[1] + ' is off: you turned the ship.'); setFacing(null); }
     state = Object.assign({}, state, { q: turning ? fc.turn(state.q, yaw, pitch, roll) : state.q, thrust, throttle: throttleNow() });
-    if (facing === 'centre' && Math.hypot(...state.r) > margin) state = Object.assign({}, state, { q: fc.lookAt(state.r, [0, 0, 0], fc.rotate(state.q, [0, 1, 0])) });
+    keepFacing();
 
     const omega = spinning ? size.rotationRate : 0;
     if (settle && viewer.flight.surfacesReady) settleOnFloor(omega);
