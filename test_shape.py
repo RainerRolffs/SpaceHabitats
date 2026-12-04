@@ -44,8 +44,16 @@ class TestShape(unittest.TestCase):
         self.inp.oblateMinorToRotRadius = 0.5
         shape = Shape(self.inp, self.common_habVolume)
         self.assertAlmostEqual(shape.rotationalRadius, 3.6, 1)
-        self.assertAlmostEqual(shape.hullSurface, 108, 0)
+        self.assertAlmostEqual(shape.hullSurface, 114, 0)
         self.assertAlmostEqual(shape.crossSection, 41, 0)
+
+        # the surface of an oblate spheroid with semi-axes R, R, c: 2 pi R^2 (1 + (1 - e^2) / e artanh e), e^2 = 1 - c^2 / R^2
+        for ratio in (0.1, 0.25, 0.9, 0.999):
+            self.inp.oblateMinorToRotRadius = ratio
+            shape = Shape(self.inp, self.common_habVolume)
+            e = math.sqrt(1 - ratio ** 2)
+            exact = 2 * math.pi * shape.rotationalRadius ** 2 * (1 + (1 - e ** 2) / e * math.atanh(e))
+            self.assertAlmostEqual(shape.hullSurface / exact, 1, 9)
 
     def test_torus_shape(self):
         self.inp.shapeType = ShapeType.Torus

@@ -178,7 +178,7 @@ def scanLimits(habs):
         ("Natural cooling through the hull is no longer sufficient", "above", lambda h: h.insidePower > h.hullPower, False),
         ("Complete cooling is no longer possible", "above", lambda h: not h.isCoolingPossible, False),
         ("PV can no longer fully co-rotate", "above", lambda h: h.structure.coRotationalElectricFraction < 1, False),
-        ("Mirrors can no longer fully co-rotate", "above", lambda h: h.structure.coRotationalLightFraction < 1, False),
+        ("Mirrors can no longer fully co-rotate", "above", lambda h: getattr(h.structure, "coRotationalLightFraction", 1) < 1, False),
         ("Complete lighting is no longer possible", "above", lambda h: not h.isCompleteLighting, False),
         ("Rotational radius surpasses the critical co-rotational radius", "above", lambda h: h.shape.rotationalRadius > h.structure.coRotationalRadius, False),
         ("Cooling mass surpasses the interior mass", "above", lambda h: h.totalCoolingMass > h.shape.interiorMass, False),

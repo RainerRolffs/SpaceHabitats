@@ -145,6 +145,8 @@ class TestErrors(unittest.TestCase):
         self.assertEqual(res["error"]["message"], "Dumbbell too asymmetric")
         self.assertError({"shapeType": "HalfTubeHalfDumbbell", "tubeMinToRotRadius": 0.5, "tubeMaxToRotRadius": 0.2},
                          "Exception", "tubeMaxToRotRadius")
+        self.assertError({"shapeType": "HalfTubeHalfDumbbell", "tubeMinToRotRadius": -0.5, "tubeMaxToRotRadius": 0.5},
+                         "Exception", "tubeMaxToRotRadius")
         self.assertError({"volumePerPerson": 0}, "ZeroDivisionError")
         self.assertError({"powerPerPerson": 0})
         self.assertError({"maxGravity": 0})
@@ -157,6 +159,16 @@ class TestErrors(unittest.TestCase):
         self.assertError({"maxHabTemp": 280}, "ParameterError", "maxHabTemp")
         self.assertError({"windowReflectivity": 0.6, "windowAbsorptivity": 0.4}, "ParameterError", "windowAbsorptivity")
         self.assertTrue(webapi.compute({"constantFloorHeight": 0, "variableFloorHeight": 3})["ok"])
+
+    def test_edge_cases_with_a_solution(self):
+        # all-electric: no light, no windows
+        res = webapi.compute({"electricFraction": 1})
+        self.assertTrue(res["ok"], res.get("error"))
+        self.assertEqual(res["results"]["windowArea"], 0)
+        scan = webapi.scan_chunk({"electricFraction": 1}, [1e3, 1e5, 1e7])
+        self.assertTrue(all(v is not None for v in scan["series"]["totalMass"]))
+        # perfectly reflecting gap: no radiation across it
+        self.assertTrue(webapi.compute({"innerGapEmissivity": 0, "outerGapEmissivity": 0})["ok"])
 
 
 class TestDocsCopies(unittest.TestCase):

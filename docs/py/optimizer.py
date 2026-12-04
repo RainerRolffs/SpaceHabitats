@@ -34,4 +34,4 @@ def getOptimizedResult(inp: Input, power, hullPowerPerSurface):
         emFriction *= scaling
 
     # computation with optimized friction:
-    return Habitat(inp, power, absFriction, conFriction, emFriction)
+    return Habitat(inp, power, absFriction, conFriction, emFriction, hullPowerPerSurface)

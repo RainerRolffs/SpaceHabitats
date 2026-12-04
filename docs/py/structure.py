@@ -52,7 +52,8 @@ class Structure:
 
         if electricRadius > self.inp.maxCollectionToCoRotRadius * self.coRotationalRadius:  # reduced co-rotation
             maxRadius = self.inp.maxCollectionToCoRotRadius * self.coRotationalRadius
-            self.electricReferenceMass = electricMass * (maxRadius ** 2 - lightRadius ** 2) / (electricRadius ** 2 - lightRadius ** 2)
+            # none of the PV co-rotates if the mirrors inside it already reach beyond the largest co-rotating radius
+            self.electricReferenceMass = electricMass * max(0, maxRadius ** 2 - lightRadius ** 2) / (electricRadius ** 2 - lightRadius ** 2)
         else:
             maxRadius = electricRadius
             self.electricReferenceMass = electricMass

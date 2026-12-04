@@ -1,3 +1,5 @@
+import math
+
 import helpers
 from input import Input
 
@@ -38,6 +40,8 @@ class HullTransfer:
         i1 = e1 * 5.67e-8 * T1 ** 4
         i2 = -e2 * 5.67e-8 * T2 ** 4
         p = i1 + i2
+        if p == 0:  # both surfaces reflect perfectly: no radiative transfer
+            return math.inf, 0, 0
         nReflections = 0
         lastp = p * 2
         while abs((p - lastp) / lastp) > 0.01:

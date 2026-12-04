@@ -12,6 +12,7 @@
 //                                          {id, progress: true, partial}: first the info of the scan, then one
 //                                          piece each. The answer is the last piece, plus ms, or {cancelled: true}.
 //   cancel-scan                         -> no answer. The running scan ends as cancelled.
+// Just before compute, geometry and scan run, the event {id, begun: true} tells the page that the model works on them now.
 // A running Python call cannot be interrupted. So a scan gives way between two pieces: other requests are answered
 // then, and a scan that was cancelled or replaced by a newer one stops.
 // The model files are the copies in docs/py/, listed in manifest.json, which docs/build.py writes.
@@ -148,11 +149,13 @@ self.onmessage = async event => {
     if (type === 'init') {
       self.postMessage({ id, ok: true, result: info });
     } else if (type === 'compute') {
+      self.postMessage({ id, begun: true });
       const t0 = performance.now();
       const result = JSON.parse(compute(JSON.stringify(params)));
       result.ms = performance.now() - t0;
       self.postMessage({ id, ok: true, result });
     } else if (type === 'scan') {
+      self.postMessage({ id, begun: true });
       self.postMessage({ id, ok: true, result: await runScan(id, params, event.data.populations, event.data.chunk) });
     } else if (type === 'cancel-scan') {
       scanId = null;
@@ -161,6 +164,7 @@ self.onmessage = async event => {
       self.postMessage({ id, ok: true, result: {} });
     } else if (type === 'geometry') {
       await numpyLoaded;
+      self.postMessage({ id, begun: true });
       const t0 = performance.now();
       const [result, transfer] = computeGeometry(params, event.data.resolution, event.data.ground);
       result.ms = performance.now() - t0;

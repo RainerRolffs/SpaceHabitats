@@ -20,6 +20,14 @@ class TestStructure(unittest.TestCase):
         self.assertAlmostEqual(structure.ComputeVerticalStructuralFraction(100), .101, 3)
         self.assertAlmostEqual(structure.ComputeHorizontalStructuralFraction(100), .109, 3)
 
+    def test_no_negative_reference_mass(self):
+        # mirrors beyond the largest co-rotating radius: none of the PV around them co-rotates
+        self.inp.maxCollectionToCoRotRadius = 1
+        structure = Structure(self.inp, rotationalRadius=10, lightMass=1, lightRadius=1e5, electricMass=1, electricRadius=2e5)
+        self.assertEqual(structure.electricReferenceMass, 0)
+        self.assertEqual(structure.coRotationalElectricFraction, 0)
+        self.assertGreaterEqual(structure.totalReferenceMass, structure.lightReferenceMass)
+
     def test_energyCollection(self):
         structure = Structure(self.inp, N=100, rotationalRadius=10, lightMass=1, lightRadius=100, electricMass=1, electricRadius=200)
         self.assertAlmostEqual(structure.lightStructuralMass, .05, 3)

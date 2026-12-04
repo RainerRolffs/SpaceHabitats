@@ -59,7 +59,7 @@ class Gravity:
         if sum(self.hullAreas) + self.extraHullArea > 0:
             self.averageHullGravity = sum(self.hullAreasTimesGrav) / (sum(self.hullAreas) + self.extraHullArea)
         else:
-            self.averageHullGravity = self.hullAreas[0] / rotationalRadius * inp.maxGravity
+            self.averageHullGravity = self.floorRadii[0] / rotationalRadius * inp.maxGravity
 
     def NextFloorHeight(self, radius):
         return self.inp.constantFloorHeight + self.inp.variableFloorHeight * self.rotationalRadius / radius

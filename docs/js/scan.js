@@ -54,8 +54,9 @@ export function createScan(panel, model, defaults) {
     el('div', { class: 'scan-tools' }, [el('div', { class: 'control-group' }, [el('span', { text: 'Size axis' }), xChips]), rangeForm, pinButton]),
     status, chartHost, limitsBlock);
 
-  function setStatus(html, isError) {
-    status.innerHTML = html;
+  // text, or html for the numbers of fmtPop
+  function setStatus(text, isError, html) {
+    if (html) status.innerHTML = html; else status.textContent = text;
     status.classList.toggle('error', !!isError);
   }
 
@@ -140,7 +141,7 @@ export function createScan(panel, model, defaults) {
       }
       append(last);
       const missing = (series.population || []).filter(v => v === null).length;
-      setStatus(last.total + ' sizes from ' + fmtPop(r.min) + ' to ' + fmtPop(r.max) + ' people, computed in ' + (last.ms / 1000).toFixed(1) + ' s.' +
+      setStatus(null, false, last.total + ' sizes from ' + fmtPop(r.min) + ' to ' + fmtPop(r.max) + ' people, computed in ' + (last.ms / 1000).toFixed(1) + ' s.' +
         (missing ? ' ' + missing + (missing === 1 ? ' size has' : ' sizes have') + ' no solution.' : '') +
         ' The dashed line marks the habitat of the form.' + (pinned ? ' Faint lines: the scan kept for comparison.' : ''));
       pinButton.disabled = false;

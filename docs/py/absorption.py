@@ -33,7 +33,7 @@ class Absorption:
                 / helpers.frictionFactor(self.absorptionReynolds, inp.minFrictionFactor) / coolingHelper.coolantDensity / max(1e-10, self.absorptionSurface)) ** ( 1 / 3)
 
         self.absorptionCrossSection = self.massFlow / coolingHelper.coolantDensity / max(1e-10, self.absorptionVelocity)
-        self.absorptionPipeDiameter = 8 * habRadius * self.absorptionCrossSection * self.absorptionSurface
+        self.absorptionPipeDiameter = 8 * habRadius * self.absorptionCrossSection / max(1e-10, self.absorptionSurface)
         self.absorptionPipeNumber = self.absorptionSurface / math.pi / max(1e-10, self.absorptionPipeDiameter) / 2 / habRadius
         if inp.coolantType == helpers.CoolantType.Air:
             self.absorptionSurfaceMass = 0

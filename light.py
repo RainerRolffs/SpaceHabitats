@@ -16,8 +16,11 @@ class LightCollection:
         self.lightCollectionArea = self.windowPower / inp.outerReflectivity / irr
         self.windowArea = self.lightCollectionArea / inp.concentrationFactor
         self.lightMass = (self.lightCollectionArea + self.lightChannelSurface) * inp.lightSurfaceDensity
-        self.windowTemperature = min(inp.maxWindowTemperature, (1 / 2 * (inp.windowAbsorptivity * self.windowPower
-                 / (self.windowArea * inp.emissivity * 5.67e-8) + inp.skyTemp ** 4 + inp.maxHabTemp ** 4)) ** .25)
+        if self.windowArea > 0:
+            self.windowTemperature = min(inp.maxWindowTemperature, (1 / 2 * (inp.windowAbsorptivity * self.windowPower
+                     / (self.windowArea * inp.emissivity * 5.67e-8) + inp.skyTemp ** 4 + inp.maxHabTemp ** 4)) ** .25)
+        else:  # no light, no windows (an all-electric habitat)
+            self.windowTemperature = inp.maxHabTemp
         if self.windowTemperature < inp.maxWindowTemperature:
             self.windowCoolingPower = 0
         else:

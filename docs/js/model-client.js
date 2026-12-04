@@ -12,7 +12,7 @@
 // The first geometry also waits for numpy, which the worker loads after the model.
 // Latest wins, for each of the three kinds on its own: when a newer call of the same kind was made in the meantime,
 // the older call resolves as superseded, and its request is not even sent if it had not left yet. A request without
-// an answer or a piece of a scan within TIMEOUT_MS means the model hangs on its input: the worker is then replaced, because a running
+// an answer or a piece of a scan within TIMEOUT_MS from when the worker began with it means the model hangs on its input: the worker is then replaced, because a running
 // Python call cannot be interrupted.
 const TIMEOUT_MS = 20000;
 
@@ -27,10 +27,10 @@ export function createModel(onStatus) {
     pending.clear();
   }
 
-  function request(type, payload, progress) {
+  function request(type, payload, progress, begun) {
     const id = nextId++;
     return new Promise((resolve, reject) => {
-      pending.set(id, { resolve, reject, progress });
+      pending.set(id, { resolve, reject, progress, begun });
       worker.postMessage(Object.assign({ id, type }, payload));
     });
   }
@@ -41,6 +41,7 @@ export function createModel(onStatus) {
     worker.onmessage = event => {
       const p = pending.get(event.data.id);
       if (!p) return;
+      if (event.data.begun) { if (p.begun) p.begun(); return; }
       if (event.data.progress) { if (p.progress) p.progress(event.data.partial); return; }
       pending.delete(event.data.id);
       if (event.data.ok) p.resolve(event.data.result); else p.reject(new Error(event.data.error.message));
@@ -73,13 +74,14 @@ export function createModel(onStatus) {
     if (type === 'geometry') await numpy();
     if (ticket !== latest[type]) return { superseded: true };
     let timer = setTimeout(restart, TIMEOUT_MS);
+    const alive = () => { clearTimeout(timer); timer = setTimeout(restart, TIMEOUT_MS); };
     const progress = partial => {   // every piece shows that the model is alive
-      clearTimeout(timer);
-      timer = setTimeout(restart, TIMEOUT_MS);
+      alive();
       if (onProgress && ticket === latest[type]) onProgress(partial);
     };
     try {
-      const result = await request(type, payload, progress);
+      // the worker answers one request after the other: the time counts from when it begins with this one
+      const result = await request(type, payload, progress, alive);
       return ticket === latest[type] && !result.cancelled ? result : { superseded: true };
     } finally {
       clearTimeout(timer);

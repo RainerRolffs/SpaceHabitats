@@ -25,7 +25,7 @@ class Shape:
         elif inp.shapeType == ShapeType.Oblate:
             self.rotationalRadius = (self.habVolume / inp.oblateMinorToRotRadius * 3 / 4 / math.pi) ** (1 / 3)
             if inp.oblateMinorToRotRadius < 1:
-                aspectFactor = (1 - inp.oblateMinorToRotRadius) ** .5
+                aspectFactor = (1 - inp.oblateMinorToRotRadius ** 2) ** .5  # eccentricity
                 self.hullSurface = math.pi * self.rotationalRadius ** 2 * (2 + inp.oblateMinorToRotRadius ** 2 / aspectFactor * math.log((1 + aspectFactor) / (1 - aspectFactor)))
             else:
                 self.hullSurface = 4 * math.pi * self.rotationalRadius ** 2
@@ -62,7 +62,7 @@ class Shape:
                     + 2 * inp.tubeRadiusToRotRadius * self.tubeLengthToRotRadius)
 
         elif inp.shapeType == ShapeType.HalfTubeHalfDumbbell:
-            if abs(inp.tubeMaxToRotRadius) < abs(inp.tubeMinToRotRadius):
+            if abs(inp.tubeMaxToRotRadius) <= abs(inp.tubeMinToRotRadius):
                 raise Exception("tubeMaxToRotRadius must be larger than tubeMinToRotRadius")
             # massratio = (1 - inp.dumbbellMinorToRotRadius) / (inp.tubeMaxToRotRadius + inp.tubeMinToRotRadius) * 2
             tubeToRotRadius = (8 * (1 - inp.dumbbellMinorToRotRadius) * inp.dumbbellMinorToRotRadius ** 3

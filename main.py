@@ -1,6 +1,7 @@
 # computations are started here
 import argparse
 import os
+import shutil
 
 from hullTransfer import HullTransfer
 from shape import Shape
@@ -55,14 +56,14 @@ if __name__ == '__main__':
         s += ", modified by setting the population to %.2e" % inp.population
     elif args.power is not None:
         inp.population = float(args.power) / inp.powerPerPerson
-        s += ", modified by setting the habitat power to %.2e W" % inp.population * inp.powerPerPerson
+        s += ", modified by setting the habitat power to %.2e W" % (inp.population * inp.powerPerPerson)
     elif args.volume is not None:
         inp.population = float(args.volume) / inp.volumePerPerson
-        s += ", modified by setting the volume to %.2e m³" % inp.population * inp.volumePerPerson
+        s += ", modified by setting the volume to %.2e m³" % (inp.population * inp.volumePerPerson)
 
     print(s)
-    os.system("mkdir " + inp.project)
-    os.system("copy input.py " + inp.project)
+    os.makedirs(inp.project, exist_ok=True)
+    shutil.copy("input.py", inp.project)
 
     runResults = []
     for iRun in range(inp.numberRuns):

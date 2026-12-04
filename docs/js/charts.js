@@ -119,7 +119,8 @@ window.SH = (function () {
 
   // ---------- size scan ----------
   const X_TITLES = { habPower: 'Habitat power [W]', habVolume: 'Interior volume [m³]', population: 'Population' };
-  // Each series: [quantity key, label, palette slot, dash]. Every curve is divided by the quantity named in "per".
+  // Each series: [quantity key, label, palette slot, dash, sign]. Every curve is divided by the quantity named in "per".
+  // The axes are logarithmic: a quantity that can be negative gets a second series with sign -1, which shows its negative part.
   const SCAN_CHARTS = [
     { id: 'mass', title: 'Mass per habitat power', y: 'Mass per power [kg/W]', per: 'habPower',
       caption: 'Each component mass divided by the habitat power. Where a curve is flat, the component scales linearly with size.',
@@ -140,9 +141,9 @@ window.SH = (function () {
         'Lengths': [['rotationalRadius', 'Rotational radius', 0], ['coRotationalRadius', 'Critical co-rotational radius', 7, 'dash'], ['effectiveHabRadius', 'Effective habitat radius', 2], ['collectionRadius', 'Energy collection radius', 3], ['emissionRadius', 'Emission radius', 4], ['emissionLength', 'Emission length', 5], ['totalLength', 'Total connection length', 6]]
       } },
     { id: 'power', title: 'Power flows as a fraction of habitat power', y: 'Fraction of habitat power', per: 'habPower',
-      caption: 'Small habitats lose their heat through the hull; large ones radiate almost everything through the radiator. Friction is fixed at 1 % of the cooling power per stage.',
+      caption: 'Small habitats lose their heat through the hull; large ones radiate almost everything through the radiator. In the default input, friction is fixed at 1 % of the cooling power per stage.',
       groups: {
-        'Power flows': [['hullPower', 'Hull transmission', 0], ['radiatorPower', 'Radiator emission', 7], ['lightPower', 'Lighting', 3, 'dash'], ['electricHabPower', 'Electricity', 2, 'dot'], ['lightAbsPower', 'Light absorption in channels', 4, 'dash'], ['windowCoolingPower', 'Window cooling', 6, 'dash'], ['windowToHabPower', 'Heating by windows', 1, 'dash']],
+        'Power flows': [['hullPower', 'Hull transmission', 0], ['radiatorPower', 'Radiator emission', 7], ['lightPower', 'Lighting', 3, 'dash'], ['electricHabPower', 'Electricity', 2, 'dot'], ['lightAbsPower', 'Light absorption in channels', 4, 'dash'], ['windowCoolingPower', 'Window cooling', 6, 'dash'], ['windowToHabPower', 'Heating by windows', 1, 'dash'], ['windowToHabPower', 'Heat from the habitat into the windows', 1, 'dot', -1]],
         'Friction': [['absorptionFrictionPower', 'Absorption friction', 1, 'dot'], ['connectionFrictionPower', 'Connection friction', 4, 'dot'], ['emissionFrictionPower', 'Emission friction', 7, 'dot'], ['electricCoolingPower', 'Electricity for cooling pumps', 2]]
       } },
     { id: 'structure', title: 'Structural mass per interior volume', y: 'Mass per volume [kg/m³]', per: 'habVolume',
@@ -159,11 +160,14 @@ window.SH = (function () {
   // A series may hold fewer sizes than the scan will have, or none yet: a scan in the playground arrives in pieces.
   function scanTraces(series, chart, groupName, xKey, t) {
     const xs = series[xKey] || [], per = series[chart.per] || [];
-    return chart.groups[groupName].map(([key, label, slot, dash]) => ({
-      x: xs, y: (series[key] || []).map((v, i) => (v === null || per[i] === null || per[i] === undefined) ? null : v / per[i]),
-      name: label, mode: 'lines', line: { width: 2, dash: dash || 'solid', color: color(slot, t) },
-      hovertemplate: '%{y:.3~e}', connectgaps: false
-    }));
+    return chart.groups[groupName].map(([key, label, slot, dash, sign]) => {
+      const y = (series[key] || []).map((v, i) => (v === null || per[i] === null || per[i] === undefined || v * (sign || 1) <= 0) ? null : v * (sign || 1) / per[i]);
+      return {
+        x: xs, y, showlegend: y.some(v => v !== null),   // e.g. no negative part: no entry in the legend
+        name: label, mode: 'lines', line: { width: 2, dash: dash || 'solid', color: color(slot, t) },
+        hovertemplate: '%{y:.3~e}', connectgaps: false
+      };
+    });
   }
   // Builds the six scaling charts inside host, each with chips for its series groups.
   // series: {quantity key: [values per size]}. Options: xKey (size axis), idPrefix (ids of the plot elements).
