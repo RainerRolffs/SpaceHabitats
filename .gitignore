@@ -12,3 +12,6 @@ default
 /sphere/
 /test/
 *.zip
+
+# the site as the workflow assembles it (python docs/pages.py _site)
+/_site/

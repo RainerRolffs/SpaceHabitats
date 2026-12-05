@@ -39,7 +39,7 @@
   <h1>The playground cannot run from a file</h1>
   <p>This page was opened from disk. Browsers then load neither its scripts nor the worker that runs the model.
     It needs a web server. In the folder of the repository, run</p>
-  <pre>python -m http.server 8765 --directory docs</pre>
+  <pre>python docs/serve.py</pre>
   <p>and open <a href="http://localhost:8765/playground.html">http://localhost:8765/playground.html</a>.
     The <a href="index.html">start page</a> and the <a href="results.html">results page</a> also work from disk.</p>
 </div>

@@ -15,7 +15,8 @@
 // Just before compute, geometry and scan run, the event {id, begun: true} tells the page that the model works on them now.
 // A running Python call cannot be interrupted. So a scan gives way between two pieces: other requests are answered
 // then, and a scan that was cancelled or replaced by a newer one stops.
-// The model files are the copies in docs/py/, listed in manifest.json, which docs/build.py writes.
+// The model files are served under py/ and listed in py/manifest.json: by docs/serve.py from the repository root, and on
+// GitHub Pages from the site the workflow assembled (docs/pages.py). They are not kept in docs.
 // numpy, which only the geometry needs, is loaded after the model is ready, so the first results do not wait for it.
 import { loadPyodide } from 'https://cdn.jsdelivr.net/pyodide/v314.0.7/full/pyodide.mjs';
 

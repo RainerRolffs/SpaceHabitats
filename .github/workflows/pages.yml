@@ -1,0 +1,51 @@
+# Publishes the site with GitHub Pages: the directory docs, plus the model from the repository root in py/,
+# which the playground runs in the browser (docs/pages.py). The tests run first: no site is published if they fail,
+# and they also fail if docs/data.js was not rebuilt after a change of the model.
+# Needs Settings -> Pages -> Source "GitHub Actions".
+name: Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: pip install numpy matplotlib
+      - run: python -m unittest
+        env:
+          MPLBACKEND: Agg
+      - run: node --test docs/js/test/*.test.js
+      - run: python docs/pages.py _site
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

@@ -50,28 +50,28 @@ node --test "docs/js/test/*.test.js"
 - `docs/results.html` shows the results of the predefined input sets.
 - `docs/playground.html` runs the model in the browser: open a predefined habitat, change any parameter, see the results, the habitat in 3D and its scaling over size. "Fly" in the 3D view opens a flight to the habitat, with thrusters, time warp, instruments, assists that brake or ride along with the hull, contact with surfaces, docking at the hub, a cable to the axis, and a view of the floors for a flight inside.
 
-The site is static: there is no server-side code. The playground runs the Python model in the browser with [Pyodide](https://pyodide.org) (Python compiled to WebAssembly) in a web worker, using the copies of the model in `docs/py`. three.js, Plotly and Pyodide are loaded from CDNs at pinned versions.
+The site is static: there is no server-side code. The playground runs the Python model in the browser with [Pyodide](https://pyodide.org) (Python compiled to WebAssembly) in a web worker. It runs the model of the repository root itself: there is no copy of it in `docs`. The page loads it from the address `py/`, which the local server and the published site both provide (see below). three.js, Plotly and Pyodide are loaded from CDNs at pinned versions.
 
 ### Rebuilding
 
-The numbers and sketches of the results page and the model copies of the playground (`docs/data.js`, `docs/sketches`, `docs/py`) are rebuilt in about a minute with
+The numbers and sketches of the results page (`docs/data.js`, `docs/sketches`) are rebuilt in about a minute with
 
 ```
 python docs/build.py
 ```
 
-Run this after every change to the model, or the playground computes with the old code. The tests check it. The figures of the section "How the model works" on the start page are drawn by `docs/figures.py`, which the build also runs.
+Run this after every change to the model, or the results page shows the results of the old model. The tests check it: `docs/data.js` names the model it comes from. The playground needs no rebuild, it always runs the current model. The figures of the section "How the model works" on the start page are drawn by `docs/figures.py`, which the build also runs.
 
 ### Viewing locally
 
 Browsers do not start a web worker from a `file://` address, so the pages have to be served:
 
 ```
-python -m http.server 8765 --directory docs
+python docs/serve.py
 ```
 
-and open http://localhost:8765.
+and open http://localhost:8765. The server hands out the files of `docs`, and under `py/` the model files of the repository root, with the list `py/manifest.json` that the playground reads first. A change to the model shows after reloading the page. A plain `python -m http.server --directory docs` serves no model, so the playground cannot start with it.
 
 ### Publishing
 
-The site is published by GitHub Pages from the directory `docs` of the branch `main` (repository Settings → Pages → "Deploy from a branch", branch `main`, folder `/docs`). Every push to `main` that changes `docs` updates the site within a few minutes. Before pushing a change to the model, run `python docs/build.py` and the tests, and commit `docs/data.js`, `docs/sketches` and `docs/py` together with the model.
+The site is published by GitHub Pages with the workflow `.github/workflows/pages.yml` (repository Settings → Pages → Source "GitHub Actions"). Every push to `main` runs the tests and, if they pass, publishes the site within a few minutes. The workflow assembles the site with `python docs/pages.py _site`: the files of `docs` without its build scripts, plus the model files and the manifest in `py/`. Before pushing a change to the model, run `python docs/build.py` and commit `docs/data.js` and `docs/sketches` together with the model, or the tests fail and the site is not updated.

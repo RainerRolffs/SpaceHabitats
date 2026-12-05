@@ -2,12 +2,19 @@ import contextlib
 import os
 import io
 import json
+import re
+import sys
+import tempfile
 import unittest
 
 import main
 import webapi
 from helpers import CoolantType, ShapeType
 from predefinedInputs import DefaultInput, Examples, SmallInput, MediumInput, LargeInput, ProposalInput
+
+ROOT = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(ROOT, "docs"))
+import pages  # noqa: E402
 
 
 def presetRuns():
@@ -167,25 +174,37 @@ class TestErrors(unittest.TestCase):
         self.assertEqual(res["results"]["windowArea"], 0)
         scan = webapi.scan_chunk({"electricFraction": 1}, [1e3, 1e5, 1e7])
         self.assertTrue(all(v is not None for v in scan["series"]["totalMass"]))
+        scene = webapi.geometry({"electricFraction": 1})
+        self.assertTrue(scene["ok"], scene.get("error"))
+        self.assertFalse(any(part["group"] == "mirror" for part in scene["parts"]))
         # perfectly reflecting gap: no radiation across it
         self.assertTrue(webapi.compute({"innerGapEmissivity": 0, "outerGapEmissivity": 0})["ok"])
 
 
-class TestDocsCopies(unittest.TestCase):
-    """The playground runs the copies of the model in docs/py/. They must equal the model, or docs/build.py was not run."""
+class TestSite(unittest.TestCase):
+    """The playground runs the model of the repository root (docs/pages.py), the results page shows docs/data.js."""
 
-    def test_copies_equal_model(self):
-        root = os.path.dirname(os.path.abspath(__file__))
-        pyDir = os.path.join(root, "docs", "py")
-        with open(os.path.join(pyDir, "manifest.json"), encoding="utf-8") as f:
-            manifest = json.load(f)
-        self.assertIn("webapi.py", manifest["files"])
-        for name in manifest["files"]:
-            with open(os.path.join(root, name), "rb") as f:
-                model = f.read().replace(b"\r\n", b"\n")
-            with open(os.path.join(pyDir, name), "rb") as f:
-                copy = f.read().replace(b"\r\n", b"\n")
-            self.assertEqual(copy, model, "docs/py/%s differs from %s: run python docs/build.py" % (name, name))
+    def test_data_built_with_current_model(self):
+        with open(os.path.join(ROOT, "docs", "data.js"), encoding="utf-8") as f:
+            match = re.search(r'"modelHash":"([0-9a-f]+)"', f.read())
+        self.assertIsNotNone(match)
+        self.assertEqual(match.group(1), pages.modelHash(), "docs/data.js comes from another model: run python docs/build.py")
+
+    def test_assembled_site(self):
+        with tempfile.TemporaryDirectory() as target:
+            with contextlib.redirect_stdout(io.StringIO()):
+                pages.assemble(target)
+            with open(os.path.join(target, "py", "manifest.json"), encoding="utf-8") as f:
+                manifest = json.load(f)
+            self.assertEqual(manifest["hash"], pages.modelHash())
+            self.assertIn("webapi.py", manifest["files"])
+            for name in manifest["files"]:
+                with open(os.path.join(target, "py", name), "rb") as f:
+                    self.assertEqual(f.read(), pages.modelSource(name))
+            for page in ("index.html", "playground.html", "results.html", "data.js", os.path.join("js", "worker.js")):
+                self.assertTrue(os.path.exists(os.path.join(target, page)), page)
+            for tool in ("build.py", "pages.py", "serve.py", "figures.py"):
+                self.assertFalse(os.path.exists(os.path.join(target, tool)), tool)
 
 
 class TestComputeHabitats(unittest.TestCase):

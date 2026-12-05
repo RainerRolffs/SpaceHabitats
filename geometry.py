@@ -425,6 +425,8 @@ class Geometry:
         return light_radius, light_width
 
     def light_paraboloid(self):
+        if self.light_radius <= 0:  # no mirrors: an all-electric habitat
+            return []
         parts = []
         light_radius = self.light_radius
         isHalf = self.shape.shapeType == ShapeType.HalfTubeHalfDumbbell
