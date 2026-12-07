@@ -201,7 +201,7 @@ class TestSite(unittest.TestCase):
             for name in manifest["files"]:
                 with open(os.path.join(target, "py", name), "rb") as f:
                     self.assertEqual(f.read(), pages.modelSource(name))
-            for page in ("index.html", "playground.html", "results.html", "data.js", os.path.join("js", "worker.js")):
+            for page in ("index.html", "playground.html", "results.html", "legal.html", "data.js", os.path.join("fonts", "fonts.css"), os.path.join("js", "worker.js")):
                 self.assertTrue(os.path.exists(os.path.join(target, page)), page)
             for tool in ("build.py", "pages.py", "serve.py", "figures.py"):
                 self.assertFalse(os.path.exists(os.path.join(target, tool)), tool)

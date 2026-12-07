@@ -75,3 +75,10 @@ and open http://localhost:8765. The server hands out the files of `docs`, and un
 ### Publishing
 
 The site is published by GitHub Pages with the workflow `.github/workflows/pages.yml` (repository Settings → Pages → Source "GitHub Actions"). Every push to `main` runs the tests and, if they pass, publishes the site within a few minutes. The workflow assembles the site with `python docs/pages.py _site`: the files of `docs` without its build scripts, plus the model files and the manifest in `py/`. Before pushing a change to the model, run `python docs/build.py` and commit `docs/data.js` and `docs/sketches` together with the model, or the tests fail and the site is not updated.
+
+## License
+
+- **Code** (the Python model, the build scripts and the website's HTML, CSS and JavaScript): [MIT License](LICENSE).
+- **Texts, figures, sketches and the flight video** (the text of the website and of this README, the figures and sketches in `docs`, `docs/media`): [Creative Commons Attribution 4.0 International (CC BY 4.0)](https://creativecommons.org/licenses/by/4.0/). Please name Rainer Rolffs as the author.
+- **The papers** in `papers` are not covered by these licenses. They are subject to the terms of their publication.
+- **Third-party parts** keep their own licenses: the fonts in `docs/fonts` are under the SIL Open Font License 1.1 (license texts next to them); Pyodide, three.js and Plotly, which the website loads from CDNs, are under their own licenses.
